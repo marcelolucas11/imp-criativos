@@ -69,6 +69,10 @@ enum StoryTextureEffects {
             applyToneLines(&px, width: W, height: H, params: p)
             return
         }
+        if p.lineStyle == .stripe {
+            applyStripeLines(&px, width: W, height: H, params: p)
+            return
+        }
         let s = min(max(p.lineSpacing, 4), 64)
         let t = min(max(p.lineThickness, 1), s - 2)
         let h = StoryTexture.lineHighlightWidth(spacing: s, thickness: t)
@@ -281,6 +285,147 @@ enum StoryTextureEffects {
         let s0: Double = segmentStrength(line: line, segment: j, irregularity: r, seed: seed)
         let s1: Double = segmentStrength(line: line, segment: j + 1, irregularity: r, seed: seed)
         return s0 + (s1 - s0) * f
+    }
+
+    // MARK: - Listras suaves (beta.28)
+
+    /// Passos da tabela da onda num período (potência de 2: o índice dá a volta com `& (stripeWaveSteps − 1)`).
+    static let stripeWaveSteps = 1024
+
+    /// Uma volta da onda senoidal: faixa clara (positivo) e escura (negativo) com a mesma largura, sem borda dura.
+    static let stripeWave: [Double] = (0..<stripeWaveSteps).map { Foundation.sin(2 * Double.pi * Double($0) / Double(stripeWaveSteps)) }
+
+    /// Quanto da faixa CLARA entra conforme a luminância (0–255, já suavizada): nada no preto, cheio dos meios-tons até as
+    /// luzes e 40% perto do branco (lá o canal já está no teto, então o branco puro não muda).
+    static let stripeLightWeight: [Double] = (0..<256).map { v in
+        let l = Double(v) / 255
+        return min(max(l / 0.45, 0), 1) * max(0.4, min(max((1 - l) / 0.20, 0), 1))
+    }
+
+    /// Quanto da faixa ESCURA entra conforme a luminância: nada no preto puro (não tem o que escurecer), cheio nos
+    /// meios-tons e sumindo nas luzes (o texto branco fica limpo).
+    static let stripeDarkWeight: [Double] = (0..<256).map { v in
+        let l = Double(v) / 255
+        return min(max((1 - l) / 0.30, 0), 1) * min(max(l / 0.08, 0), 1)
+    }
+
+    /// Luminância (0–255) suavizada por uma caixa de `radius` px nas duas direções. Serve só para o peso das listras
+    /// (o desenho delas não é borrado): assim a força não pula de um pixel para o outro em texturas finas, como cabelo.
+    static func blurredLuma(_ px: [UInt8], width W: Int, height H: Int, radius r: Int) -> [UInt8] {
+        let n = W * H
+        guard W > 0, H > 0, px.count >= n * 4 else { return [UInt8](repeating: 0, count: max(n, 0)) }
+        var lum = [Int32](repeating: 0, count: n)
+        px.withUnsafeBufferPointer { p in
+            lum.withUnsafeMutableBufferPointer { l in
+                for i in 0..<n {
+                    let o = i * 4
+                    l[i] = Int32((77 * Int(p[o]) + 150 * Int(p[o + 1]) + 29 * Int(p[o + 2])) >> 8)
+                }
+            }
+        }
+        guard r > 0 else { return lum.map { UInt8(truncatingIfNeeded: $0) } }
+        let win = Int32(2 * r + 1)
+        var tmp = [Int32](repeating: 0, count: n)
+        var out = [UInt8](repeating: 0, count: n)
+        lum.withUnsafeBufferPointer { l in
+            tmp.withUnsafeMutableBufferPointer { t in
+                // horizontal: soma corrida, repetindo o pixel da borda
+                for y in 0..<H {
+                    let row = y * W
+                    var sum: Int32 = 0
+                    for k in -r...r { sum += l[row + min(max(k, 0), W - 1)] }
+                    for x in 0..<W {
+                        t[row + x] = sum
+                        sum += l[row + min(x + r + 1, W - 1)] - l[row + max(x - r, 0)]
+                    }
+                }
+            }
+        }
+        tmp.withUnsafeBufferPointer { t in
+            out.withUnsafeMutableBufferPointer { o in
+                // vertical, e divide pela área da caixa
+                let area = win * win
+                for x in 0..<W {
+                    var sum: Int32 = 0
+                    for k in -r...r { sum += t[min(max(k, 0), H - 1) * W + x] }
+                    for y in 0..<H {
+                        o[y * W + x] = UInt8(truncatingIfNeeded: min(255, (sum + area / 2) / area))
+                        sum += t[min(y + r + 1, H - 1) * W + x] - t[max(y - r, 0) * W + x]
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /// Listras suaves e neutras, como a trama de impressão do criativo de referência.
+    ///
+    /// - Onda senoidal regular de período `lineSpacing` px, a `lineAngle` graus da horizontal (mesma convenção do Tom:
+    ///   `\` n = x·sen − y·cos, `/` n = x·sen + y·cos). Nada de irregularidade, falhas ou trechos sorteados.
+    /// - Soma o MESMO valor em R, G e B: `lineOpacity · onda · peso · 255`. A faixa clara fica levemente acinzentada e a escura
+    ///   um pouco mais saturada — é o que diferencia do Tom (que multiplica e mantém a cor exata) e da Gravura (preto e branco).
+    /// - O peso vem da luminância suavizada da imagem ANTES das listras (`stripeLightWeight` e `stripeDarkWeight`):
+    ///   preto e branco puros não mudam.
+    /// - No X as duas famílias somam no mesmo passo, cada uma com `lineCrossBalance` da força e a própria fase.
+    static func applyStripeLines(_ px: inout [UInt8], width W: Int, height H: Int, params p: StoryParams) {
+        guard p.lineOpacity > 0, W > 0, H > 0, px.count >= W * H * 4 else { return }
+        let spacing: Double = Double(min(max(p.lineSpacing, 4), 64))
+        let angle: Double = p.lineAngle.isFinite ? p.lineAngle : 55
+        let theta: Double = min(max(angle, 10), 80) * Double.pi / 180
+        let sn: Double = Foundation.sin(theta)
+        let cs: Double = Foundation.cos(theta)
+        let useBack: Bool = p.lineDirection != .slash
+        let useFwd: Bool = p.lineDirection != .backslash
+        let cross: Bool = useBack && useFwd
+        let balance: Double = cross ? StoryTexture.lineCrossBalance : 1
+        let amp: Double = min(max(p.lineOpacity, 0), 0.3) * balance * 255
+        let radius: Int = max(1, Int((spacing * 0.3).rounded()))
+        let luma: [UInt8] = blurredLuma(px, width: W, height: H, radius: radius)
+        let steps: Int = stripeWaveSteps
+        let mask: Int = steps - 1
+        let scale: Double = Double(steps) / spacing
+        let stepX: Double = sn * scale
+        let phaseBack: Double = Double(p.linePhase)
+        let phaseFwd: Double = Double(cross ? p.linePhase2 : p.linePhase)
+        stripeWave.withUnsafeBufferPointer { (wave: UnsafeBufferPointer<Double>) -> Void in
+            stripeLightWeight.withUnsafeBufferPointer { (up: UnsafeBufferPointer<Double>) -> Void in
+                stripeDarkWeight.withUnsafeBufferPointer { (down: UnsafeBufferPointer<Double>) -> Void in
+                    luma.withUnsafeBufferPointer { (lum: UnsafeBufferPointer<UInt8>) -> Void in
+                        px.withUnsafeMutableBufferPointer { (buf: inout UnsafeMutableBufferPointer<UInt8>) -> Void in
+                            for y in 0..<H {
+                                var nb: Double = (phaseBack - Double(y) * cs) * scale
+                                var nf: Double = (phaseFwd + Double(y) * cs) * scale
+                                var o: Int = y * W * 4
+                                var i: Int = y * W
+                                for _ in 0..<W {
+                                    let l: Int = Int(lum[i])
+                                    var w: Double = 0
+                                    if useBack {
+                                        let v: Double = wave[Int(nb.rounded(.down)) & mask]
+                                        w += v * (v > 0 ? up[l] : down[l])
+                                    }
+                                    if useFwd {
+                                        let v: Double = wave[Int(nf.rounded(.down)) & mask]
+                                        w += v * (v > 0 ? up[l] : down[l])
+                                    }
+                                    if w != 0 {
+                                        let d: Double = w * amp
+                                        for c in 0..<3 {
+                                            let x: Double = (Double(buf[o + c]) + d).rounded()
+                                            buf[o + c] = UInt8(min(max(x, 0), 255))
+                                        }
+                                    }
+                                    nb += stepX
+                                    nf += stepX
+                                    o += 4
+                                    i += 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Serrilhado das bordas

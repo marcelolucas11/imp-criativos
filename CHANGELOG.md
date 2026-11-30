@@ -1,5 +1,25 @@
 # Histórico de versões
 
+## [1.0.0-beta.28] — 2026-11-30
+
+**Otimizador em Lote: terceiro estilo de linhas, Listras suaves (neutras)**
+
+Mac e Windows. Novo estilo ao lado de Tom e Gravura, feito para ficar igual às linhas do criativo de referência ("GanhoCerto / Aviator"), medidas pixel a pixel.
+
+- **Como são:** listras finas e totalmente regulares, sem falhas nem riscos tortos.
+  - A faixa clara e a escura têm a mesma largura, com uma passagem suave de uma para a outra (onda senoidal).
+  - Ângulo de 55° e espaçamento de 12 px em 1080 (1,1% da largura), iguais à referência.
+- **Cor:** clareiam e escurecem **o mesmo tanto em R, G e B**. A faixa clara fica levemente acinzentada e a escura um pouco mais saturada, como na referência. O Tom continua mantendo a cor exata.
+- **Pontas:** somem no preto e no branco puros, e quase não tocam o texto branco.
+- **Níveis** (só a força muda; espaçamento 12 px e ângulo 55° nos três):
+  - Sutil 35% (±5,6% de brilho);
+  - Equilibrado 60% (±9,6%), igual à referência;
+  - Intenso 85% (±13,6%).
+- **Personalizado:** Intensidade, Espaçamento (6 a 18 px) e Ângulo (30° a 75°), guardados separadamente dos outros estilos.
+- **Direção:** vale a escolhida. Ao trocar para Listras suaves com a direção em Aleatória (que pode sortear o X), ela passa para Direita /, como a referência.
+- **Sorteio:** nenhum sorteio novo. As Listras usam o mesmo ±3° de ângulo do Tom, então as sementes antigas continuam dando os mesmos valores. Opções salvas antes desta versão abrem como estavam.
+- **Testes novos (Mac e Windows):** força no cinza médio, período e ângulo medidos por frequência, mesmo valor nos três canais, preto e branco intactos, X sem mudar o brilho geral, sorteio, Personalizado separado e leitura de arquivos antigos. O CI também mede a velocidade em Release e grava amostras com os três estilos lado a lado.
+
 ## [1.0.0-beta.27] — 2026-11-23
 
 **Primeira versão para Windows**

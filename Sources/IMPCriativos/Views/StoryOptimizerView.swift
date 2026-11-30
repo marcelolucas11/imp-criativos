@@ -146,7 +146,7 @@ struct StoryOptimizerView: View {
             Section("Linhas diagonais") {
                 Toggle("Linhas diagonais", isOn: linesEnabledBinding)
                 if batch.options.linesEnabled {
-                    Picker("Estilo", selection: $batch.options.lineStyle) {
+                    Picker("Estilo", selection: lineStyleBinding) {
                         ForEach(StoryLineStyle.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -294,6 +294,14 @@ struct StoryOptimizerView: View {
         )
     }
 
+    /// beta.28: trocar para as Listras suaves com a direção em Aleatória já sugere `/` (como a referência).
+    private var lineStyleBinding: Binding<StoryLineStyle> {
+        Binding(
+            get: { batch.options.lineStyle },
+            set: { batch.options.selectLineStyle($0) }
+        )
+    }
+
     private var texturePresetBinding: Binding<StoryTexturePreset> {
         Binding(
             get: { batch.options.texturePreset },
@@ -306,25 +314,32 @@ struct StoryOptimizerView: View {
         if batch.options.linesEnabled {
             Text("Linhas — \(batch.options.lineStyle.label)").font(.subheadline.weight(.semibold))
             slider("Intensidade das linhas", $batch.options.customLines.opacityPercent, StoryTexture.percentRange, step: 1, format: "%.0f%%")
-            slider("Espaçamento", $batch.options.customLines.spacing, StoryTexture.spacingRange, step: 1, format: "%.0f px")
-            slider("Espessura", $batch.options.customLines.thickness, StoryTexture.thicknessRange, step: 1, format: "%.0f px")
-            if batch.options.lineStyle == .tone {
+            if batch.options.lineStyle == .stripe {
+                slider("Espaçamento", $batch.options.customLines.spacing, StoryTexture.stripeSpacingRange, step: 1, format: "%.0f px")
                 slider("Ângulo", $batch.options.customLines.angle, StoryTexture.angleRange, step: 1, format: "%.0f°")
-                slider("Irregularidade", $batch.options.customLines.irregularity, StoryTexture.percentRange, step: 1, format: "%.0f%%")
-                Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: 0% são linhas contínuas e iguais; quanto mais alto, mais elas variam de força, têm falhas e saem um pouco do lugar. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
+                Text(Self.stripeCaption)
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Picker("Mistura", selection: $batch.options.customLines.blend) {
-                    ForEach(StoryLineBlend.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("**Hard-light:** a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.")
-                    Text("**Overlay:** depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.")
-                }
-                .font(.caption).foregroundStyle(.secondary)
-                Text("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
+                slider("Espaçamento", $batch.options.customLines.spacing, StoryTexture.spacingRange, step: 1, format: "%.0f px")
+                slider("Espessura", $batch.options.customLines.thickness, StoryTexture.thicknessRange, step: 1, format: "%.0f px")
+                if batch.options.lineStyle == .tone {
+                    slider("Ângulo", $batch.options.customLines.angle, StoryTexture.angleRange, step: 1, format: "%.0f°")
+                    slider("Irregularidade", $batch.options.customLines.irregularity, StoryTexture.percentRange, step: 1, format: "%.0f%%")
+                    Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: 0% são linhas contínuas e iguais; quanto mais alto, mais elas variam de força, têm falhas e saem um pouco do lugar. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Picker("Mistura", selection: $batch.options.customLines.blend) {
+                        ForEach(StoryLineBlend.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("**Hard-light:** a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.")
+                        Text("**Overlay:** depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.")
+                    }
                     .font(.caption).foregroundStyle(.secondary)
+                    Text("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Divider()
         }
@@ -349,6 +364,9 @@ struct StoryOptimizerView: View {
         }
     }
 
+    /// beta.28: legenda do Personalizado das Listras suaves.
+    static let stripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); a faixa clara e a escura têm sempre a mesma largura. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%)."
+
     /// Resumo das texturas do preset em uma linha.
     static func describe(_ t: StoryTexture) -> String {
         var parts: [String] = []
@@ -360,6 +378,8 @@ struct StoryOptimizerView: View {
                 parts.append("linhas no tom (mantêm a cor) \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, \(Int(t.lineAngle))°, espaçamento \(Int(t.lineSpacing)) px, espessura \(Int(t.lineThickness)) px, irregularidade \(Int(t.lineIrregularity))%")
             case .ink:
                 parts.append("linhas em gravura \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, espaçamento \(Int(t.lineSpacing)) px, espessura \(Int(t.lineThickness)) px, \(t.lineBlend.label)")
+            case .stripe:
+                parts.append("listras suaves (neutras) \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, \(Int(t.lineAngle))°, espaçamento \(Int(t.lineSpacing)) px")
             }
         }
         if t.jitter { parts.append("serrilhado \(Int(t.jitterPercent))%") }

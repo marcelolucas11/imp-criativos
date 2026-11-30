@@ -58,8 +58,11 @@ public enum StoryNaming { Sequential, SequentialCode }
 /// <summary>Direção das linhas diagonais. <c>Random</c> sorteia \, / ou X por imagem.</summary>
 public enum StoryLineDirection { Backslash, Slash, Cross, Random }
 
-/// <summary>1.0.0-beta.25: estilo das linhas — Tom (mantém a cor) ou Gravura (preto e branco).</summary>
-public enum StoryLineStyle { Tone, Ink }
+/// <summary>
+/// 1.0.0-beta.25: estilo das linhas — Tom (mantém a cor) ou Gravura (preto e branco).
+/// 1.0.0-beta.28: Listras suaves (neutras), como a trama de impressão do criativo de referência.
+/// </summary>
+public enum StoryLineStyle { Tone, Ink, Stripe }
 
 /// <summary>Modo de mistura das linhas da Gravura.</summary>
 public enum StoryLineBlend { HardLight, Overlay }
@@ -74,7 +77,7 @@ public static class StoryLabels
     public static readonly StoryOutputFormat[] Formats = { StoryOutputFormat.Jpg, StoryOutputFormat.Png };
     public static readonly StoryNaming[] Namings = { StoryNaming.Sequential, StoryNaming.SequentialCode };
     public static readonly StoryLineDirection[] Directions = { StoryLineDirection.Backslash, StoryLineDirection.Slash, StoryLineDirection.Cross, StoryLineDirection.Random };
-    public static readonly StoryLineStyle[] Styles = { StoryLineStyle.Tone, StoryLineStyle.Ink };
+    public static readonly StoryLineStyle[] Styles = { StoryLineStyle.Tone, StoryLineStyle.Ink, StoryLineStyle.Stripe };
     public static readonly StoryLineBlend[] Blends = { StoryLineBlend.HardLight, StoryLineBlend.Overlay };
     public static readonly StoryTexturePreset[] Presets = { StoryTexturePreset.Off, StoryTexturePreset.Subtle, StoryTexturePreset.Balanced, StoryTexturePreset.Intense, StoryTexturePreset.Custom };
 
@@ -140,11 +143,19 @@ public static class StoryLabels
         _ => "Aleatória",
     };
 
-    public static string Label(this StoryLineStyle s) => s == StoryLineStyle.Tone ? "Tom (mantém a cor)" : "Gravura (preto e branco)";
+    public static string Label(this StoryLineStyle s) => s switch
+    {
+        StoryLineStyle.Tone => "Tom (mantém a cor)",
+        StoryLineStyle.Stripe => "Listras suaves (neutras)",
+        _ => "Gravura (preto e branco)",
+    };
 
-    public static string Hint(this StoryLineStyle s) => s == StoryLineStyle.Tone
-        ? "Clareia e escurece o próprio pixel sem trocar a cor: o verde continua verde, o amarelo continua amarelo. Borda suave, riscos irregulares e quase nada sobre áreas muito claras (texto branco fica limpo)."
-        : "Faixa escura (preto) com um realce claro (branco) colado. Bem marcado e digital: aparece até sobre texto branco e fundo preto.";
+    public static string Hint(this StoryLineStyle s) => s switch
+    {
+        StoryLineStyle.Tone => "Clareia e escurece o próprio pixel sem trocar a cor: o verde continua verde, o amarelo continua amarelo. Borda suave, riscos irregulares e quase nada sobre áreas muito claras (texto branco fica limpo).",
+        StoryLineStyle.Stripe => "Listras finas e regulares, claras e escuras na mesma largura, como uma trama de impressão. Clareiam e escurecem por igual nos três canais (a faixa clara fica levemente acinzentada). Somem no preto e no branco puros, então o texto branco fica limpo.",
+        _ => "Faixa escura (preto) com um realce claro (branco) colado. Bem marcado e digital: aparece até sobre texto branco e fundo preto.",
+    };
 
     public static string Label(this StoryLineBlend b) => b == StoryLineBlend.HardLight ? "Hard-light" : "Overlay";
 
@@ -328,6 +339,17 @@ public sealed record StoryTexture
     public const double ToneAmplitudeCap = 0.35;
     /// <summary>Tom: comprimento médio de cada trecho de risco (px).</summary>
     public const double ToneSegmentLength = 36.0;
+    /// <summary>Listras suaves (beta.28): variação máxima de brilho (fração de 255, igual em R, G e B) com o slider em 100%.</summary>
+    public const double StripeAmplitudeCap = 0.16;
+    /// <summary>Listras suaves: espaçamento em px da saída 1080 (a referência tem ~12 px).</summary>
+    public static readonly (double Lo, double Hi) StripeSpacingRange = (6, 18);
+
+    /// <summary>Curva do slider nas Listras suaves (0 a 1) → variação de brilho, linear.</summary>
+    public static double StripeAmplitude(double level)
+    {
+        var l = Math.Min(Math.Max(double.IsFinite(level) ? level : 0, 0), 1);
+        return StripeAmplitudeCap * l;
+    }
 
     /// <summary>Curva do slider no Tom (0 a 1) → variação de brilho no centro da linha.</summary>
     public static double ToneAmplitude(double level)
@@ -522,6 +544,10 @@ public sealed record StoryLineSettings
         (StoryLineStyle.Tone, _) => new(60, 9, 3, 55, 50),
         (StoryLineStyle.Ink, StoryTexturePreset.Subtle) => new(20, 12, 2, blend: StoryLineBlend.HardLight),
         (StoryLineStyle.Ink, StoryTexturePreset.Intense) => new(85, 8, 4, blend: StoryLineBlend.HardLight),
+        // beta.28: o espaçamento e o ângulo são os do criativo de referência; o nível só muda a força
+        (StoryLineStyle.Stripe, StoryTexturePreset.Subtle) => new(35, 12, 2, 55, 0),
+        (StoryLineStyle.Stripe, StoryTexturePreset.Intense) => new(85, 12, 2, 55, 0),
+        (StoryLineStyle.Stripe, _) => new(60, 12, 2, 55, 0),
         _ => new(50, 8, 3, blend: StoryLineBlend.HardLight),
     };
 }
@@ -554,6 +580,8 @@ public sealed class StoryOptions
     /// <summary>Personalizado das linhas, um para cada estilo.</summary>
     public StoryLineSettings CustomToneLines { get; set; } = StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Tone);
     public StoryLineSettings CustomInkLines { get; set; } = StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Ink);
+    /// <summary>1.0.0-beta.28: Personalizado das Listras suaves.</summary>
+    public StoryLineSettings CustomStripeLines { get; set; } = StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Stripe);
 
     public const int VersionsMin = 1;
     public const int VersionsMax = 10;
@@ -589,11 +617,32 @@ public sealed class StoryOptions
     [JsonIgnore]
     public StoryLineSettings CustomLines
     {
-        get => LineStyle == StoryLineStyle.Tone ? CustomToneLines : CustomInkLines;
+        get => LineStyle switch
+        {
+            StoryLineStyle.Tone => CustomToneLines,
+            StoryLineStyle.Stripe => CustomStripeLines,
+            _ => CustomInkLines,
+        };
         set
         {
-            if (LineStyle == StoryLineStyle.Tone) CustomToneLines = value; else CustomInkLines = value;
+            switch (LineStyle)
+            {
+                case StoryLineStyle.Tone: CustomToneLines = value; break;
+                case StoryLineStyle.Stripe: CustomStripeLines = value; break;
+                default: CustomInkLines = value; break;
+            }
         }
+    }
+
+    /// <summary>
+    /// Troca o estilo das linhas. As Listras suaves são de uma direção só (<c>/</c>, como a referência): se a direção estava
+    /// em Aleatória (que pode sortear o X), ela passa para <c>/</c>. Uma direção escolhida a dedo fica como está.
+    /// </summary>
+    public void SelectLineStyle(StoryLineStyle style)
+    {
+        if (style == StoryLineStyle.Stripe && LineStyle != StoryLineStyle.Stripe && LineDirection == StoryLineDirection.Random)
+            LineDirection = StoryLineDirection.Slash;
+        LineStyle = style;
     }
 
     /// <summary>Efeitos de textura em vigor: o nível escolhido mais as linhas (ligadas, estilo e direção escolhidos antes do nível).</summary>
@@ -624,6 +673,7 @@ public sealed class StoryOptions
             CustomTexture = BaseTexture(from);
             CustomToneLines = StoryLineSettings.Preset(from, StoryLineStyle.Tone);
             CustomInkLines = StoryLineSettings.Preset(from, StoryLineStyle.Ink);
+            CustomStripeLines = StoryLineSettings.Preset(from, StoryLineStyle.Stripe);
         }
         TexturePreset = preset;
     }
@@ -667,6 +717,7 @@ public sealed class StoryOptionsConverter : JsonConverter<StoryOptions>
         o.CustomTexture = StoryJson.Get(c, "customTexture", d.CustomTexture, options);
         o.CustomToneLines = StoryJson.Get(c, "customToneLines", d.CustomToneLines, options);
         o.CustomInkLines = StoryJson.Get(c, "customInkLines", d.CustomInkLines, options);
+        o.CustomStripeLines = StoryJson.Get(c, "customStripeLines", d.CustomStripeLines, options);
         if (c.TryGetProperty("linesEnabled", out var le) && le.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
             o.LinesEnabled = le.GetBoolean();
@@ -726,6 +777,8 @@ public sealed class StoryOptionsConverter : JsonConverter<StoryOptions>
         JsonSerializer.Serialize(writer, v.CustomToneLines, options);
         writer.WritePropertyName("customInkLines");
         JsonSerializer.Serialize(writer, v.CustomInkLines, options);
+        writer.WritePropertyName("customStripeLines");
+        JsonSerializer.Serialize(writer, v.CustomStripeLines, options);
         writer.WriteEndObject();
     }
 }
@@ -953,6 +1006,11 @@ public sealed record StoryParams
                     p.LineIrregularity = Math.Min(Math.Max(t.LineIrregularity / 100, 0), 1);
                     p.LineSeed = lineSeed;
                     break;
+                case StoryLineStyle.Stripe:
+                    // beta.28: nenhum sorteio novo — usa o mesmo ±3° do Tom
+                    p.LineOpacity = StoryTexture.StripeAmplitude(lineLevel);
+                    p.LineAngle = Math.Min(Math.Max(t.LineAngle + (lineAngleU * 2 - 1) * 3, StoryTexture.AngleRange.Lo), StoryTexture.AngleRange.Hi);
+                    break;
             }
             p.LineSpacing = Math.Max(4, (int)t.LineSpacing);
             p.LineThickness = Math.Max(2, Math.Min((int)t.LineThickness, p.LineSpacing - 2));
@@ -1062,9 +1120,12 @@ public sealed record StoryParams
                     StoryLineDirection.Slash => "/",
                     _ => "X",
                 };
-                parts.Add(LineStyle == StoryLineStyle.Ink
-                    ? $"linhas {d} {LineSpacing}px/{LineThickness}px {LineBlend.Label().ToLowerInvariant()} {F(LineOpacity * 100, "0")}%"
-                    : $"linhas no tom {d} {F(LineAngle, "0")}° {LineSpacing}px/{LineThickness}px ±{F(LineOpacity * 100, "0")}%");
+                parts.Add(LineStyle switch
+                {
+                    StoryLineStyle.Ink => $"linhas {d} {LineSpacing}px/{LineThickness}px {LineBlend.Label().ToLowerInvariant()} {F(LineOpacity * 100, "0")}%",
+                    StoryLineStyle.Stripe => $"listras suaves {d} {F(LineAngle, "0")}° {LineSpacing}px ±{F(LineOpacity * 100, "0.0")}%",
+                    _ => $"linhas no tom {d} {F(LineAngle, "0")}° {LineSpacing}px/{LineThickness}px ±{F(LineOpacity * 100, "0")}%",
+                });
             }
             if (JitterLevel > 0) parts.Add($"serrilhado {F(JitterLevel * 100, "0")}%");
             if (AberrationDX != 0 || AberrationDY != 0) parts.Add($"aberração RGB {AberrationDX},{AberrationDY}px");
