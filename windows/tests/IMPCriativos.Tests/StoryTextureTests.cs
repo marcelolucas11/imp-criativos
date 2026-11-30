@@ -727,6 +727,174 @@ public sealed class StoryTextureTests : IDisposable
         Near(0.20, StoryTexture.ToneAmplitude(0.5), 0.01);
     }
 
+    // MARK: - Listras suaves (beta.28)
+
+    private static StoryParams StripeParams(StoryLineDirection direction, double? amplitude = null, int spacing = 12, double angle = 55) => new()
+    {
+        LineStyle = StoryLineStyle.Stripe, LineOpacity = amplitude ?? StoryTexture.StripeAmplitude(0.6), LineSpacing = spacing, LineThickness = 2,
+        LineDirection = direction, LineAngle = angle, LinePhase = 3, LinePhase2 = 8,
+    };
+
+    private static double Luma(byte[] px, int i) => (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) / 255;
+
+    /// <summary>Força da onda de período <paramref name="period"/> a <paramref name="angle"/> graus no canal verde, sem as bordas.</summary>
+    private static double WaveStrength(byte[] px, int w, int h, double period, double angle, bool slash = true)
+    {
+        var t = angle * Math.PI / 180;
+        double sn = Math.Sin(t), cs = Math.Cos(t), re = 0, im = 0, mean = 0, n = 0;
+        for (var y = 8; y < h - 8; y++) for (var x = 8; x < w - 8; x++) { mean += px[(y * w + x) * 4 + 1]; n++; }
+        mean /= n;
+        for (var y = 8; y < h - 8; y++)
+            for (var x = 8; x < w - 8; x++)
+            {
+                var v = px[(y * w + x) * 4 + 1] - mean;
+                var a = 2 * Math.PI * (x * sn + (slash ? 1 : -1) * y * cs) / period;
+                re += v * Math.Cos(a); im += v * Math.Sin(a);
+            }
+        return Math.Sqrt(re * re + im * im) / n;
+    }
+
+    [Fact]
+    public void StripeLinesMatchTheReferenceStrengthOnMidGray()
+    {
+        const int W = 200, H = 200;
+        var px = Coloured(W, H, 128, 128, 128);
+        StoryTextureEffects.ApplyLines(px, W, H, StripeParams(StoryLineDirection.Slash));
+        var values = Enumerable.Range(0, W * H).Select(i => Luma(px, i)).ToArray();
+        var spread = values.Max() - values.Min();
+        _out.WriteLine($"listras suaves: cinza médio, Equilibrado → {spread * 100:0.0}% entre a faixa clara e a escura");
+        Assert.True(spread > 0.15 && spread < 0.23, $"spread {spread}");
+        Near(128.0 / 255, values.Average(), 0.005, "média");
+        var lighter = values.Count(v => v > 128.0 / 255 + 0.01);
+        var darker = values.Count(v => v < 128.0 / 255 - 0.01);
+        Near(lighter, darker, W * H * 0.03, "mesma largura");
+    }
+
+    [Fact]
+    public void StripeLinesHaveTheReferencePeriodAndAngle()
+    {
+        const int W = 160, H = 160;
+        var px = Coloured(W, H, 128, 128, 128);
+        StoryTextureEffects.ApplyLines(px, W, H, StripeParams(StoryLineDirection.Slash));
+        double bestP = 0, bestV = -1;
+        for (var p = 8.0; p <= 16.0001; p += 0.1) { var v = WaveStrength(px, W, H, p, 55); if (v > bestV) { bestV = v; bestP = p; } }
+        Near(12, bestP, 0.2, "período");
+        double bestA = 0; bestV = -1;
+        for (var a = 45.0; a <= 65.0001; a += 0.5) { var v = WaveStrength(px, W, H, 12, a); if (v > bestV) { bestV = v; bestA = a; } }
+        Near(55, bestA, 1, "ângulo");
+        Assert.True(WaveStrength(px, W, H, 12, 55) > 8 * WaveStrength(px, W, H, 12, 55, slash: false));
+        var back = Coloured(W, H, 128, 128, 128);
+        StoryTextureEffects.ApplyLines(back, W, H, StripeParams(StoryLineDirection.Backslash));
+        Assert.True(WaveStrength(back, W, H, 12, 55, slash: false) > 8 * WaveStrength(back, W, H, 12, 55));
+        Near(WaveStrength(px, W, H, 12, 55), WaveStrength(back, W, H, 12, 55, slash: false), 0.3, "\\ e / com a mesma força");
+    }
+
+    [Fact]
+    public void StripeLinesAddTheSameValueToTheThreeChannels()
+    {
+        const int W = 120, H = 90;
+        foreach (var (r, g, b) in new (byte, byte, byte)[] { (220, 120, 40), (50, 120, 110), (90, 40, 150) })
+            foreach (var direction in new[] { StoryLineDirection.Slash, StoryLineDirection.Backslash, StoryLineDirection.Cross })
+            {
+                var px = Coloured(W, H, r, g, b);
+                StoryTextureEffects.ApplyLines(px, W, H, StripeParams(direction));
+                var changed = 0;
+                for (var i = 0; i < W * H; i++)
+                {
+                    var o = i * 4;
+                    Assert.Equal(r - g, px[o] - px[o + 1]);
+                    Assert.Equal(g - b, px[o + 1] - px[o + 2]);
+                    if (px[o + 1] != g) changed++;
+                }
+                Assert.True(changed > W * H / 2, $"as listras aparecem em ({r},{g},{b}) {direction}");
+            }
+    }
+
+    [Fact]
+    public void StripeLinesLeavePureBlackAndWhiteAlone()
+    {
+        const int W = 100, H = 100;
+        foreach (byte v in new byte[] { 0, 255 })
+        {
+            var px = Coloured(W, H, v, v, v);
+            var before = (byte[])px.Clone();
+            StoryTextureEffects.ApplyLines(px, W, H, StripeParams(StoryLineDirection.Cross, StoryTexture.StripeAmplitudeCap));
+            Assert.Equal(before, px);
+        }
+        var light = Coloured(W, H, 245, 245, 245);
+        StoryTextureEffects.ApplyLines(light, W, H, StripeParams(StoryLineDirection.Slash));
+        Assert.True(Enumerable.Range(0, W * H).Min(i => light[i * 4 + 1]) >= 238);
+    }
+
+    [Fact]
+    public void StripeCrossKeepsTheOverallBrightness()
+    {
+        const int W = 150, H = 150;
+        var px = Coloured(W, H, 128, 128, 128);
+        StoryTextureEffects.ApplyLines(px, W, H, StripeParams(StoryLineDirection.Cross));
+        Near(128, Enumerable.Range(0, W * H).Average(i => px[i * 4 + 1]), 1.3, "brilho médio");
+        Assert.True(WaveStrength(px, W, H, 12, 55) > 1);
+        Assert.True(WaveStrength(px, W, H, 12, 55, slash: false) > 1);
+    }
+
+    [Fact]
+    public void StripeStyleOptionsSamplingAndSavedFiles()
+    {
+        foreach (var level in new[] { StoryTexturePreset.Subtle, StoryTexturePreset.Balanced, StoryTexturePreset.Intense })
+        {
+            var s = StoryLineSettings.Preset(level, StoryLineStyle.Stripe);
+            Assert.Equal(12, s.Spacing);
+            Assert.Equal(55, s.Angle);
+        }
+        Near(0.096, StoryTexture.StripeAmplitude(0.6), 1e-9);
+        Near(StoryTexture.StripeAmplitudeCap, StoryTexture.StripeAmplitude(1), 1e-9);
+
+        var o = TextureOptions;
+        o.TexturePreset = StoryTexturePreset.Balanced;
+        o.SelectLineStyle(StoryLineStyle.Stripe);
+        Assert.Equal(StoryLineStyle.Stripe, o.LineStyle);
+        Assert.Equal(StoryLineDirection.Slash, o.LineDirection);
+        o.LineDirection = StoryLineDirection.Backslash;
+        o.SelectLineStyle(StoryLineStyle.Tone);
+        o.SelectLineStyle(StoryLineStyle.Stripe);
+        Assert.Equal(StoryLineDirection.Backslash, o.LineDirection);
+
+        var tone = o.Clone();
+        tone.LineStyle = StoryLineStyle.Tone;
+        tone.TexturePreset = StoryTexturePreset.Custom;
+        tone.CustomToneLines.Spacing = 12;
+        var stripe = tone.Clone();
+        stripe.LineStyle = StoryLineStyle.Stripe;
+        stripe.CustomStripeLines = StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Stripe);
+        for (ulong seed = 1; seed <= 30; seed++)
+        {
+            var a = StoryParams.Sample(tone, seed);
+            var b = StoryParams.Sample(stripe, seed);
+            Assert.Equal(a.Code, b.Code);
+            Assert.Equal(a.LinePhase, b.LinePhase);
+            Near(a.LineAngle, b.LineAngle, 1e-9, "mesmo ±3° do Tom");
+            Assert.Equal(StoryLineStyle.Stripe, b.LineStyle);
+            Assert.Equal(12, b.LineSpacing);
+            Assert.True(b.LineOpacity >= 0.096 * 0.9 - 1e-9 && b.LineOpacity <= 0.096 + 1e-9);
+            Assert.Contains("listras suaves", b.Summary);
+        }
+
+        var c = TextureOptions;
+        c.TexturePreset = StoryTexturePreset.Subtle;
+        c.SelectTexturePreset(StoryTexturePreset.Custom);
+        Assert.Equal(StoryLineSettings.Preset(StoryTexturePreset.Subtle, StoryLineStyle.Stripe), c.CustomStripeLines);
+        c.LineStyle = StoryLineStyle.Stripe;
+        var cl = c.CustomLines; cl.Spacing = 15; c.CustomLines = cl;
+        c.LineStyle = StoryLineStyle.Tone;
+        Assert.NotEqual(15, c.CustomLines.Spacing);
+        c.LineStyle = StoryLineStyle.Stripe;
+        Assert.Equal(15, c.Texture.LineSpacing);
+        Assert.Equal(c.Key, RoundTrip(c).Key);
+        Assert.Contains("\"lineStyle\":\"stripe\"", c.Key);
+        var old = Decode("{\"texturePreset\":\"balanced\",\"linesEnabled\":true,\"lineStyle\":\"tone\"}");
+        Assert.Equal(StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Stripe), old.CustomStripeLines);
+    }
+
     [Fact]
     public void BackslashRunsTopLeftToBottomRightAndSlashTheOtherWay()
     {

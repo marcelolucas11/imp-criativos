@@ -679,6 +679,186 @@ final class StoryTextureTests: XCTestCase {
         XCTAssertEqual(StoryTexture.toneAmplitude(level: 0.5), 0.20, accuracy: 0.01)
     }
 
+    // MARK: - Listras suaves (beta.28)
+
+    private func stripeParams(_ direction: StoryLineDirection, amplitude: Double = StoryTexture.stripeAmplitude(level: 0.6),
+                              spacing: Int = 12, angle: Double = 55) -> StoryParams {
+        var p = StoryParams()
+        p.lineStyle = .stripe
+        p.lineOpacity = amplitude
+        p.lineSpacing = spacing
+        p.lineThickness = 2
+        p.lineDirection = direction
+        p.lineAngle = angle
+        p.linePhase = 3
+        p.linePhase2 = 8
+        return p
+    }
+
+    private func luma(_ px: [UInt8], _ i: Int) -> Double {
+        let r: Double = 0.299 * Double(px[i * 4])
+        let g: Double = 0.587 * Double(px[i * 4 + 1])
+        let b: Double = 0.114 * Double(px[i * 4 + 2])
+        return (r + g + b) / 255
+    }
+
+    /// Força da onda de período `period` a `angle` graus (convenção `/`: n = x·sen + y·cos) no canal verde, sem as bordas.
+    private func waveStrength(_ px: [UInt8], _ W: Int, _ H: Int, period: Double, angle: Double, slash: Bool = true) -> Double {
+        let t: Double = angle * Double.pi / 180
+        let sn: Double = sin(t)
+        let cs: Double = slash ? cos(t) : -cos(t)
+        let k: Double = 2 * Double.pi / period
+        var re: Double = 0, im: Double = 0, mean: Double = 0, n: Double = 0
+        for y in 8..<(H - 8) { for x in 8..<(W - 8) { mean += Double(px[(y * W + x) * 4 + 1]); n += 1 } }
+        mean /= n
+        for y in 8..<(H - 8) {
+            for x in 8..<(W - 8) {
+                let v: Double = Double(px[(y * W + x) * 4 + 1]) - mean
+                let pos: Double = Double(x) * sn + Double(y) * cs
+                let a: Double = k * pos
+                re += v * cos(a)
+                im += v * sin(a)
+            }
+        }
+        let mag: Double = (re * re + im * im).squareRoot()
+        return mag / n
+    }
+
+    func testStripeLinesMatchTheReferenceStrengthOnMidGray() {
+        let W = 200, H = 200
+        var px = coloured(W, H, 128, 128, 128)
+        StoryTextureEffects.applyLines(&px, width: W, height: H, params: stripeParams(.slash))
+        let values = (0..<(W * H)).map { luma(px, $0) }
+        let spread = values.max()! - values.min()!
+        print("listras suaves: cinza médio, Equilibrado → \(String(format: "%.1f", spread * 100))% entre a faixa clara e a escura")
+        // referência: ±8–9% de brilho → 16–19% de uma faixa à outra
+        XCTAssertGreaterThan(spread, 0.15)
+        XCTAssertLessThan(spread, 0.23)
+        let mean = values.reduce(0, +) / Double(values.count)
+        XCTAssertEqual(mean, 128.0 / 255, accuracy: 0.005, "a onda tem média zero: o brilho geral não muda")
+        // faixa clara e escura com a mesma largura
+        let lighter = values.filter { $0 > 128.0 / 255 + 0.01 }.count, darker = values.filter { $0 < 128.0 / 255 - 0.01 }.count
+        XCTAssertEqual(Double(lighter), Double(darker), accuracy: Double(W * H) * 0.03)
+    }
+
+    func testStripeLinesHaveTheReferencePeriodAndAngle() {
+        let W = 160, H = 160
+        var px = coloured(W, H, 128, 128, 128)
+        StoryTextureEffects.applyLines(&px, width: W, height: H, params: stripeParams(.slash))
+        let periods = stride(from: 8.0, through: 16.0, by: 0.1).map { ($0, waveStrength(px, W, H, period: $0, angle: 55)) }
+        let bestPeriod = periods.max { $0.1 < $1.1 }!.0
+        XCTAssertEqual(bestPeriod, 12, accuracy: 0.2, "período")
+        let angles = stride(from: 45.0, through: 65.0, by: 0.5).map { ($0, waveStrength(px, W, H, period: 12, angle: $0)) }
+        XCTAssertEqual(angles.max { $0.1 < $1.1 }!.0, 55, accuracy: 1, "ângulo")
+        // `/` sobe para a direita; a mesma onda medida como `\` quase não aparece
+        XCTAssertGreaterThan(waveStrength(px, W, H, period: 12, angle: 55), 8 * waveStrength(px, W, H, period: 12, angle: 55, slash: false))
+        var back = coloured(W, H, 128, 128, 128)
+        StoryTextureEffects.applyLines(&back, width: W, height: H, params: stripeParams(.backslash))
+        XCTAssertGreaterThan(waveStrength(back, W, H, period: 12, angle: 55, slash: false), 8 * waveStrength(back, W, H, period: 12, angle: 55))
+        // e as duas têm a mesma força
+        XCTAssertEqual(waveStrength(back, W, H, period: 12, angle: 55, slash: false), waveStrength(px, W, H, period: 12, angle: 55), accuracy: 0.3)
+    }
+
+    func testStripeLinesAddTheSameValueToTheThreeChannels() {
+        let W = 120, H = 90
+        let colours: [(UInt8, UInt8, UInt8)] = [(220, 120, 40), (50, 120, 110), (90, 40, 150)]
+        for (r, g, b) in colours {
+            for direction in [StoryLineDirection.slash, .backslash, .cross] {
+                var px = coloured(W, H, r, g, b)
+                StoryTextureEffects.applyLines(&px, width: W, height: H, params: stripeParams(direction))
+                var changed = 0
+                for i in 0..<(W * H) {
+                    let o = i * 4
+                    XCTAssertEqual(Int(px[o]) - Int(px[o + 1]), Int(r) - Int(g), "R−G em (\(r),\(g),\(b)) \(direction)")
+                    XCTAssertEqual(Int(px[o + 1]) - Int(px[o + 2]), Int(g) - Int(b), "G−B em (\(r),\(g),\(b)) \(direction)")
+                    if px[o + 1] != g { changed += 1 }
+                }
+                XCTAssertGreaterThan(changed, W * H / 2, "as listras aparecem em (\(r),\(g),\(b)) \(direction)")
+            }
+        }
+    }
+
+    func testStripeLinesLeavePureBlackAndWhiteAlone() {
+        let W = 100, H = 100
+        for v: UInt8 in [0, 255] {
+            var px = coloured(W, H, v, v, v)
+            let before = px
+            StoryTextureEffects.applyLines(&px, width: W, height: H, params: stripeParams(.cross, amplitude: StoryTexture.stripeAmplitudeCap))
+            XCTAssertEqual(px, before, "\(v) não muda")
+        }
+        // quase branco (texto branco): no máximo uma sombra leve
+        var light = coloured(W, H, 245, 245, 245)
+        StoryTextureEffects.applyLines(&light, width: W, height: H, params: stripeParams(.slash))
+        XCTAssertGreaterThanOrEqual(light.enumerated().filter { $0.offset % 4 == 1 }.map { Int($0.element) }.min()!, 238)
+    }
+
+    func testStripeCrossKeepsTheOverallBrightness() {
+        let W = 150, H = 150
+        var px = coloured(W, H, 128, 128, 128)
+        StoryTextureEffects.applyLines(&px, width: W, height: H, params: stripeParams(.cross))
+        let mean = Double((0..<(W * H)).map { Int(px[$0 * 4 + 1]) }.reduce(0, +)) / Double(W * H)
+        XCTAssertEqual(mean, 128, accuracy: 1.3, "o X não escurece nem clareia a imagem")
+        XCTAssertGreaterThan(waveStrength(px, W, H, period: 12, angle: 55), 1)
+        XCTAssertGreaterThan(waveStrength(px, W, H, period: 12, angle: 55, slash: false), 1)
+    }
+
+    func testStripeStyleOptionsSamplingAndSavedFiles() throws {
+        // níveis: só a força muda; espaçamento e ângulo são os da referência
+        for level in [StoryTexturePreset.subtle, .balanced, .intense] {
+            let s = StoryLineSettings.preset(level, style: .stripe)
+            XCTAssertEqual(s.spacing, 12)
+            XCTAssertEqual(s.angle, 55)
+        }
+        XCTAssertEqual(StoryTexture.stripeAmplitude(level: 0.6), 0.096, accuracy: 1e-9)
+        XCTAssertEqual(StoryTexture.stripeAmplitude(level: 1), StoryTexture.stripeAmplitudeCap, accuracy: 1e-9)
+
+        // escolher as Listras com a direção em Aleatória sugere `/`; uma direção escolhida fica
+        var o = textureOptions
+        o.texturePreset = .balanced
+        o.selectLineStyle(.stripe)
+        XCTAssertEqual(o.lineStyle, .stripe)
+        XCTAssertEqual(o.lineDirection, .slash)
+        o.lineDirection = .backslash
+        o.selectLineStyle(.tone)
+        o.selectLineStyle(.stripe)
+        XCTAssertEqual(o.lineDirection, .backslash)
+
+        // o sorteio das listras não muda o resto do sorteio
+        var tone = o
+        tone.lineStyle = .tone
+        tone.texturePreset = .custom
+        tone.customToneLines.spacing = 12
+        var stripe = tone
+        stripe.lineStyle = .stripe
+        stripe.customStripeLines = StoryLineSettings.preset(.balanced, style: .stripe)
+        for seed in 1...30 as ClosedRange<UInt64> {
+            let a = StoryParams.sample(tone, seed: seed), b = StoryParams.sample(stripe, seed: seed)
+            XCTAssertEqual(a.code, b.code)
+            XCTAssertEqual(a.linePhase, b.linePhase)
+            XCTAssertEqual(a.lineAngle, b.lineAngle, accuracy: 1e-9, "mesmo ±3° do Tom")
+            XCTAssertEqual(b.lineStyle, .stripe)
+            XCTAssertEqual(b.lineSpacing, 12)
+            XCTAssertGreaterThanOrEqual(b.lineOpacity, 0.096 * 0.9 - 1e-9)
+            XCTAssertLessThanOrEqual(b.lineOpacity, 0.096 + 1e-9)
+            XCTAssertTrue(b.summary.contains("listras suaves"), b.summary)
+        }
+
+        // Personalizado separado dos outros estilos, e guardado no arquivo
+        var c = textureOptions
+        c.texturePreset = .subtle
+        c.selectTexturePreset(.custom)
+        XCTAssertEqual(c.customStripeLines, StoryLineSettings.preset(.subtle, style: .stripe))
+        c.lineStyle = .stripe
+        c.customLines.spacing = 15
+        c.lineStyle = .tone
+        XCTAssertNotEqual(c.customLines.spacing, 15)
+        c.lineStyle = .stripe
+        XCTAssertEqual(c.texture.lineSpacing, 15)
+        XCTAssertEqual(try JSONDecoder().decode(StoryOptions.self, from: JSONEncoder().encode(c)), c)
+        let old = #"{"texturePreset":"balanced","linesEnabled":true,"lineStyle":"tone"}"#.data(using: .utf8)!
+        XCTAssertEqual(try JSONDecoder().decode(StoryOptions.self, from: old).customStripeLines, StoryLineSettings.preset(.balanced, style: .stripe))
+    }
+
     func testBackslashRunsTopLeftToBottomRightAndSlashTheOtherWay() {
         let W = 96, H = 80
         var back = buffer(W, H, 200), fwd = buffer(W, H, 200)
@@ -1115,11 +1295,15 @@ final class StoryTextureTests: XCTestCase {
         func lined(_ direction: StoryLineDirection, _ level: Double, style: StoryLineStyle = .tone) throws -> CGImage {
             var p = StoryParams()
             p.lineStyle = style
-            p.lineOpacity = style == .tone ? StoryTexture.toneAmplitude(level: level) : StoryTexture.lineAlpha(level: level)
-            p.lineSpacing = style == .tone ? 10 : 8
+            switch style {
+            case .tone: p.lineOpacity = StoryTexture.toneAmplitude(level: level)
+            case .ink: p.lineOpacity = StoryTexture.lineAlpha(level: level)
+            case .stripe: p.lineOpacity = StoryTexture.stripeAmplitude(level: level)
+            }
+            p.lineSpacing = style == .tone ? 10 : (style == .stripe ? 12 : 8)
             p.lineThickness = style == .tone ? 2 : 3
             p.lineDirection = direction
-            p.lineAngle = style == .tone ? 55 : 45
+            p.lineAngle = style == .ink ? 45 : 55
             p.lineIrregularity = style == .tone ? 0.6 : 0
             p.lineSeed = 99
             p.linePhase = 3
@@ -1150,7 +1334,19 @@ final class StoryTextureTests: XCTestCase {
             ctx.interpolationQuality = .none
             for (i, img) in [original, ink, tone].enumerated() { ctx.draw(img, in: CGRect(x: i * w, y: 0, width: w, height: h)) }
         }
-        for (name, img) in [("tom-niveis", sheet), ("tom-zoom-4x", zoom), ("original-gravura-tom", compare)] {
+        // beta.28: os três estilos lado a lado (Listras suaves no Equilibrado, `/` como a referência) e o zoom das listras
+        let stripe = try lined(.slash, 0.6, style: .stripe)
+        let compare4 = makeImage(w * 4, h) { ctx in
+            ctx.interpolationQuality = .none
+            for (i, img) in [original, ink, tone, stripe].enumerated() { ctx.draw(img, in: CGRect(x: i * w, y: 0, width: w, height: h)) }
+        }
+        let stripeZoomSrc = try XCTUnwrap(lined(.slash, 0.6, style: .stripe).cropping(to: zoomCrop))
+        let stripeZoom = makeImage(1080, 720) { ctx in
+            ctx.interpolationQuality = .none
+            ctx.draw(stripeZoomSrc, in: CGRect(x: 0, y: 0, width: 1080, height: 720))
+        }
+        for (name, img) in [("tom-niveis", sheet), ("tom-zoom-4x", zoom), ("original-gravura-tom", compare),
+                            ("original-gravura-tom-listras", compare4), ("listras-zoom-4x", stripeZoom)] {
             let url = write(img, "\(name).jpg", type: .jpeg, quality: 0.95)
             try? FileManager.default.copyItem(at: url, to: Self.samples.appendingPathComponent("\(name).jpg"))
             try printBase64(name, url)

@@ -62,6 +62,11 @@ public static class StoryTextureEffects
             ApplyToneLines(px, W, H, p);
             return;
         }
+        if (p.LineStyle == StoryLineStyle.Stripe)
+        {
+            ApplyStripeLines(px, W, H, p);
+            return;
+        }
         var s = Math.Min(Math.Max(p.LineSpacing, 4), 64);
         var t = Math.Min(Math.Max(p.LineThickness, 1), s - 2);
         var h = StoryTexture.LineHighlightWidth(s, t);
@@ -252,6 +257,151 @@ public static class StoryTextureEffects
         var s0 = SegmentStrength(line, j, r, seed);
         var s1 = SegmentStrength(line, j + 1, r, seed);
         return s0 + (s1 - s0) * f;
+    }
+
+    // MARK: - Listras suaves (beta.28)
+
+    /// <summary>Passos da tabela da onda num período (potência de 2: o índice dá a volta com <c>&amp; (StripeWaveSteps − 1)</c>).</summary>
+    public const int StripeWaveSteps = 1024;
+
+    /// <summary>Uma volta da onda senoidal: faixa clara (positivo) e escura (negativo) com a mesma largura, sem borda dura.</summary>
+    public static readonly double[] StripeWave = BuildStripeWave();
+
+    /// <summary>Quanto da faixa CLARA entra conforme a luminância (0–255, já suavizada): nada no preto, 40% perto do branco.</summary>
+    public static readonly double[] StripeLightWeight = BuildWeights(true);
+
+    /// <summary>Quanto da faixa ESCURA entra conforme a luminância: nada no preto puro, sumindo nas luzes.</summary>
+    public static readonly double[] StripeDarkWeight = BuildWeights(false);
+
+    private static double[] BuildStripeWave()
+    {
+        var w = new double[StripeWaveSteps];
+        for (var i = 0; i < StripeWaveSteps; i++) w[i] = Math.Sin(2 * Math.PI * i / StripeWaveSteps);
+        return w;
+    }
+
+    private static double[] BuildWeights(bool light)
+    {
+        static double C(double v) => Math.Min(Math.Max(v, 0), 1);
+        var w = new double[256];
+        for (var v = 0; v < 256; v++)
+        {
+            var l = v / 255.0;
+            w[v] = light ? C(l / 0.45) * Math.Max(0.4, C((1 - l) / 0.20)) : C((1 - l) / 0.30) * C(l / 0.08);
+        }
+        return w;
+    }
+
+    /// <summary>
+    /// Luminância (0–255) suavizada por uma caixa de <paramref name="r"/> px nas duas direções. Serve só para o peso das listras
+    /// (o desenho delas não é borrado).
+    /// </summary>
+    public static byte[] BlurredLuma(byte[] px, int W, int H, int r)
+    {
+        var n = W * H;
+        if (W <= 0 || H <= 0 || px.Length < n * 4) return new byte[Math.Max(n, 0)];
+        var lum = new int[n];
+        for (var i = 0; i < n; i++)
+        {
+            var o = i * 4;
+            lum[i] = (77 * px[o] + 150 * px[o + 1] + 29 * px[o + 2]) >> 8;
+        }
+        var outp = new byte[n];
+        if (r <= 0)
+        {
+            for (var i = 0; i < n; i++) outp[i] = (byte)lum[i];
+            return outp;
+        }
+        var win = 2 * r + 1;
+        var tmp = new int[n];
+        for (var y = 0; y < H; y++)
+        {
+            var row = y * W;
+            var sum = 0;
+            for (var k = -r; k <= r; k++) sum += lum[row + Math.Min(Math.Max(k, 0), W - 1)];
+            for (var x = 0; x < W; x++)
+            {
+                tmp[row + x] = sum;
+                sum += lum[row + Math.Min(x + r + 1, W - 1)] - lum[row + Math.Max(x - r, 0)];
+            }
+        }
+        var area = win * win;
+        for (var x = 0; x < W; x++)
+        {
+            var sum = 0;
+            for (var k = -r; k <= r; k++) sum += tmp[Math.Min(Math.Max(k, 0), H - 1) * W + x];
+            for (var y = 0; y < H; y++)
+            {
+                outp[y * W + x] = (byte)Math.Min(255, (sum + area / 2) / area);
+                sum += tmp[Math.Min(y + r + 1, H - 1) * W + x] - tmp[Math.Max(y - r, 0) * W + x];
+            }
+        }
+        return outp;
+    }
+
+    /// <summary>
+    /// Listras suaves e neutras (mesmo algoritmo de <c>applyStripeLines</c> no Mac): onda senoidal regular de período
+    /// <c>LineSpacing</c> px a <c>LineAngle</c> graus; soma o MESMO valor em R, G e B (<c>LineOpacity · onda · peso · 255</c>),
+    /// com o peso vindo da luminância suavizada ANTES das listras. No X as duas famílias somam no mesmo passo.
+    /// </summary>
+    public static void ApplyStripeLines(byte[] px, int W, int H, StoryParams p)
+    {
+        if (!(p.LineOpacity > 0) || W <= 0 || H <= 0 || px.Length < W * H * 4) return;
+        double spacing = Math.Min(Math.Max(p.LineSpacing, 4), 64);
+        var angle = double.IsFinite(p.LineAngle) ? p.LineAngle : 55;
+        var theta = Math.Min(Math.Max(angle, 10), 80) * Math.PI / 180;
+        var sn = Math.Sin(theta);
+        var cs = Math.Cos(theta);
+        var useBack = p.LineDirection != StoryLineDirection.Slash;
+        var useFwd = p.LineDirection != StoryLineDirection.Backslash;
+        var cross = useBack && useFwd;
+        var balance = cross ? StoryTexture.LineCrossBalance : 1;
+        var amp = Math.Min(Math.Max(p.LineOpacity, 0), 0.3) * balance * 255;
+        var radius = Math.Max(1, (int)R.Round(spacing * 0.3));
+        var luma = BlurredLuma(px, W, H, radius);
+        const int mask = StripeWaveSteps - 1;
+        var scale = StripeWaveSteps / spacing;
+        var stepX = sn * scale;
+        double phaseBack = p.LinePhase;
+        double phaseFwd = cross ? p.LinePhase2 : p.LinePhase;
+        var wave = StripeWave;
+        var up = StripeLightWeight;
+        var down = StripeDarkWeight;
+        for (var y = 0; y < H; y++)
+        {
+            var nb = (phaseBack - y * cs) * scale;
+            var nf = (phaseFwd + y * cs) * scale;
+            var o = y * W * 4;
+            var i = y * W;
+            for (var x = 0; x < W; x++)
+            {
+                int l = luma[i];
+                double w = 0;
+                if (useBack)
+                {
+                    var v = wave[(int)Math.Floor(nb) & mask];
+                    w += v * (v > 0 ? up[l] : down[l]);
+                }
+                if (useFwd)
+                {
+                    var v = wave[(int)Math.Floor(nf) & mask];
+                    w += v * (v > 0 ? up[l] : down[l]);
+                }
+                if (w != 0)
+                {
+                    var d = w * amp;
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var xv = R.Round(px[o + c] + d);
+                        px[o + c] = (byte)Math.Min(Math.Max(xv, 0), 255);
+                    }
+                }
+                nb += stepX;
+                nf += stepX;
+                o += 4;
+                i++;
+            }
+        }
     }
 
     // MARK: - Serrilhado das bordas

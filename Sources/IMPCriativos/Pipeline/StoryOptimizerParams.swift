@@ -349,9 +349,12 @@ enum StoryLineDirection: String, CaseIterable, Identifiable, Codable {
 /// - `tone`: mantém a cor. Só clareia e escurece o próprio pixel (multiplica R, G e B pelo mesmo fator), de leve, com borda suave,
 ///   ângulo livre e linhas irregulares (riscos de comprimento e força diferentes, com falhas), como chuva ou filme riscado.
 /// - `ink`: gravura em preto e branco (beta.24): faixa escura com realce claro, pixel exato a 45°, hard-light ou overlay.
+/// - `stripe` (beta.28): listras suaves e neutras, como a trama de impressão do criativo de referência: onda senoidal regular
+///   (faixa clara e escura com a mesma largura), o mesmo valor somado em R, G e B, e nada no preto e no branco puros.
 enum StoryLineStyle: String, CaseIterable, Identifiable, Codable {
     case tone
     case ink
+    case stripe
 
     var id: String { rawValue }
 
@@ -359,6 +362,7 @@ enum StoryLineStyle: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .tone: return "Tom (mantém a cor)"
         case .ink: return "Gravura (preto e branco)"
+        case .stripe: return "Listras suaves (neutras)"
         }
     }
 
@@ -368,8 +372,14 @@ enum StoryLineStyle: String, CaseIterable, Identifiable, Codable {
             return "Clareia e escurece o próprio pixel sem trocar a cor: o verde continua verde, o amarelo continua amarelo. Borda suave, riscos irregulares e quase nada sobre áreas muito claras (texto branco fica limpo)."
         case .ink:
             return "Faixa escura (preto) com um realce claro (branco) colado. Bem marcado e digital: aparece até sobre texto branco e fundo preto."
+        case .stripe:
+            return StoryLineStyle.stripeHint
         }
     }
+}
+
+extension StoryLineStyle {
+    static let stripeHint = "Listras finas e regulares, claras e escuras na mesma largura, como uma trama de impressão. Clareiam e escurecem por igual nos três canais (a faixa clara fica levemente acinzentada). Somem no preto e no branco puros, então o texto branco fica limpo."
 }
 
 /// Modo de mistura das linhas com a imagem (beta.24: só os de alto impacto; Multiply e Soft-light saíram).
@@ -462,6 +472,17 @@ struct StoryTexture: Codable, Equatable {
     static let toneAmplitudeCap = 0.35
     /// Tom: comprimento médio de cada trecho de risco (px) — a força muda de um trecho para o outro, e alguns somem.
     static let toneSegmentLength = 36.0
+    /// Listras suaves (beta.28): variação máxima de brilho (fração de 255, somada igual em R, G e B) com o slider em 100%.
+    /// O Equilibrado (60%) dá ±9,6%, a força medida no criativo de referência.
+    static let stripeAmplitudeCap = 0.16
+    /// Listras suaves: espaçamento em px da saída 1080 (a referência tem 1,13% da largura, ou seja ~12 px).
+    static let stripeSpacingRange: ClosedRange<Double> = 6...18
+
+    /// Curva do slider nas Listras suaves (0 a 1) → variação de brilho, linear: 35% ≈ ±5,6% · 60% ≈ ±9,6% · 85% ≈ ±13,6%.
+    static func stripeAmplitude(level: Double) -> Double {
+        let l = min(max(level.isFinite ? level : 0, 0), 1)
+        return stripeAmplitudeCap * l
+    }
 
     /// Curva do slider no Tom (0 a 1) → variação de brilho no centro da linha:
     /// 10% ≈ 5% · 25% ≈ 11% · 50% ≈ 20% · 80% ≈ 30% · 100% = 35%.
@@ -635,6 +656,10 @@ struct StoryLineSettings: Codable, Equatable {
         case (.ink, .subtle): return StoryLineSettings(opacityPercent: 20, spacing: 12, thickness: 2, blend: .hardLight)
         case (.ink, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 8, thickness: 4, blend: .hardLight)
         case (.ink, _): return StoryLineSettings(opacityPercent: 50, spacing: 8, thickness: 3, blend: .hardLight)
+        // beta.28: o espaçamento e o ângulo são os do criativo de referência; o nível só muda a força
+        case (.stripe, .subtle): return StoryLineSettings(opacityPercent: 35, spacing: 12, thickness: 2, angle: 55, irregularity: 0)
+        case (.stripe, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 12, thickness: 2, angle: 55, irregularity: 0)
+        case (.stripe, _): return StoryLineSettings(opacityPercent: 60, spacing: 12, thickness: 2, angle: 55, irregularity: 0)
         }
     }
 
@@ -678,6 +703,8 @@ struct StoryOptions: Codable, Equatable {
     /// Personalizado das linhas, um para cada estilo (trocar o estilo não mistura as medidas de um com o outro).
     var customToneLines = StoryLineSettings.preset(.balanced, style: .tone)
     var customInkLines = StoryLineSettings.preset(.balanced, style: .ink)
+    /// 1.0.0-beta.28: Personalizado das Listras suaves.
+    var customStripeLines = StoryLineSettings.preset(.balanced, style: .stripe)
 
     static let versionsRange: ClosedRange<Int> = 1...10
 
@@ -714,10 +741,27 @@ struct StoryOptions: Codable, Equatable {
 
     /// Personalizado das linhas do estilo escolhido (é o que os sliders editam).
     var customLines: StoryLineSettings {
-        get { lineStyle == .tone ? customToneLines : customInkLines }
-        set {
-            if lineStyle == .tone { customToneLines = newValue } else { customInkLines = newValue }
+        get {
+            switch lineStyle {
+            case .tone: return customToneLines
+            case .ink: return customInkLines
+            case .stripe: return customStripeLines
+            }
         }
+        set {
+            switch lineStyle {
+            case .tone: customToneLines = newValue
+            case .ink: customInkLines = newValue
+            case .stripe: customStripeLines = newValue
+            }
+        }
+    }
+
+    /// Troca o estilo das linhas. As Listras suaves são de uma direção só (`/`, como a referência): se a direção estava
+    /// em Aleatória (que pode sortear o X), ela passa para `/`. Uma direção escolhida a dedo fica como está.
+    mutating func selectLineStyle(_ style: StoryLineStyle) {
+        if style == .stripe, lineStyle != .stripe, lineDirection == .random { lineDirection = .slash }
+        lineStyle = style
     }
 
     /// Efeitos de textura em vigor: o nível escolhido mais as linhas (ligadas, estilo e direção escolhidos antes do nível).
@@ -739,6 +783,7 @@ struct StoryOptions: Codable, Equatable {
             customTexture = Self.baseTexture(from)
             customToneLines = StoryLineSettings.preset(from, style: .tone)
             customInkLines = StoryLineSettings.preset(from, style: .ink)
+            customStripeLines = StoryLineSettings.preset(from, style: .stripe)
         }
         texturePreset = preset
     }
@@ -767,6 +812,7 @@ struct StoryOptions: Codable, Equatable {
         customTexture = (try? c.decodeIfPresent(StoryTexture.self, forKey: .customTexture)) ?? d.customTexture
         customToneLines = (try? c.decodeIfPresent(StoryLineSettings.self, forKey: .customToneLines)) ?? d.customToneLines
         customInkLines = (try? c.decodeIfPresent(StoryLineSettings.self, forKey: .customInkLines)) ?? d.customInkLines
+        customStripeLines = (try? c.decodeIfPresent(StoryLineSettings.self, forKey: .customStripeLines)) ?? d.customStripeLines
         if let on = try? c.decodeIfPresent(Bool.self, forKey: .linesEnabled) {
             linesEnabled = on
             lineStyle = (try? c.decodeIfPresent(StoryLineStyle.self, forKey: .lineStyle)) ?? d.lineStyle
@@ -986,6 +1032,10 @@ struct StoryParams: Equatable {
                 p.lineAngle = min(max(t.lineAngle + (lineAngleU * 2 - 1) * 3, StoryTexture.angleRange.lowerBound), StoryTexture.angleRange.upperBound)
                 p.lineIrregularity = min(max(t.lineIrregularity / 100, 0), 1)
                 p.lineSeed = lineSeed
+            case .stripe:
+                // beta.28: nenhum sorteio novo — usa o mesmo ±3° do Tom
+                p.lineOpacity = StoryTexture.stripeAmplitude(level: lineLevel)
+                p.lineAngle = min(max(t.lineAngle + (lineAngleU * 2 - 1) * 3, StoryTexture.angleRange.lowerBound), StoryTexture.angleRange.upperBound)
             }
             p.lineSpacing = max(4, Int(t.lineSpacing))
             p.lineThickness = max(2, min(Int(t.lineThickness), p.lineSpacing - 2))
@@ -1090,6 +1140,8 @@ struct StoryParams: Equatable {
                 parts.append("linhas \(dir) \(lineSpacing)px/\(lineThickness)px \(lineBlend.label.lowercased()) " + String(format: "%.0f%%", lineOpacity * 100))
             case .tone:
                 parts.append("linhas no tom \(dir) " + String(format: "%.0f° %dpx/%dpx ±%.0f%%", lineAngle, lineSpacing, lineThickness, lineOpacity * 100))
+            case .stripe:
+                parts.append("listras suaves \(dir) " + String(format: "%.0f° %dpx ±%.1f%%", lineAngle, lineSpacing, lineOpacity * 100))
             }
         }
         if jitterLevel > 0 { parts.append(String(format: "serrilhado %.0f%%", jitterLevel * 100)) }

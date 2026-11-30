@@ -90,7 +90,7 @@ windows/
   gera exatamente o mesmo arquivo.
 - **Sinais de risco do computador** (calor, pouca energia): o Windows só confere o disco livre e a economia de bateria.
 - **Notificações**: toast do Windows com o AppUserModelID do atalho do Menu Iniciar; se falhar, balão da bandeja.
-- **Amostras do Otimizador com texto real** (`testLineLevelsAndDirectionsSamples`, `testToneLineSamples`): só no Mac, porque desenham texto com o CoreText; o resto dos testes de textura e imagem foi portado (97 testes no Windows e no Linux).
+- **Amostras do Otimizador com texto real** (`testLineLevelsAndDirectionsSamples`, `testToneLineSamples`, que desde a beta.28 também grava as Listras suaves): só no Mac, porque desenham texto com o CoreText; o resto dos testes de textura e imagem foi portado (97 testes no Windows e no Linux).
 - **Atualização**: o Windows baixa o instalador (`.exe`) e roda em modo silencioso; o Mac troca o `.app`.
 
 ## Checklist de paridade
@@ -126,6 +126,7 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 
 ### Fase 4 — Otimizador em Lote
 - [x] `StoryOptimizerParams` (SplitMix64, sorteio, presets, migrações da beta.26, nomes, versões, cor dominante)
+- [x] beta.28: estilo Listras suaves (`StoryLineStyle.Stripe`, `ApplyStripeLines`, `BlurredLuma`, `CustomStripeLines`, `SelectLineStyle`) nos dois lados, com os mesmos testes
 - [x] Paridade do sorteio com o Mac (fixture)
 - [x] `StoryTextureEffects` (linhas Tom e Gravura, serrilhado)
 - [x] Motor Skia (enquadramentos, recorte/rotação, perspectiva, cor, temperatura, nitidez, canal, grão, riscos, vinheta, aberração, bloom, ruído)
