@@ -529,7 +529,7 @@ public sealed class StoryOptimizerImageTests : IDisposable
         {
             foreach (var intensity in new[] { StoryIntensity.Light, StoryIntensity.Moderate, StoryIntensity.Normal, StoryIntensity.Aggressive })
             {
-                var o = new StoryOptions { Fit = fits[i], Intensity = intensity, SolidColor = StorySolidColor.Dominant };
+                var o = new StoryOptions { Fit = fits[i], Intensity = intensity, Zoom = true, SolidColor = StorySolidColor.Dominant };
                 var output = Path.Combine(folder, $"{i + 1}-{Raw(fits[i])}-{intensity.ToString().ToLowerInvariant()}.jpg");
                 var sw = Stopwatch.StartNew();
                 StoryOptimizer.Process(source, o, StoryParams.Sample(o, (ulong)(100 + i)), output);
@@ -539,6 +539,79 @@ public sealed class StoryOptimizerImageTests : IDisposable
         var avg = timings.Average();
         _out.WriteLine($"Otimizador: {avg:0.000} s por imagem (entrada 4000×3000, {timings.Count} amostras)");
         Assert.True(avg < 8, "uma imagem não pode levar mais que alguns segundos");
+    }
+
+    // MARK: - beta.29: hash novo e metadados
+
+    /// <summary>Com as variações desligadas, cada versão ainda sai com bytes diferentes (hash novo); sem a limpeza, saem iguais.</summary>
+    [Fact]
+    public void CleanMetadataGivesANewHashEvenWithVariationsOff()
+    {
+        using var colorful = Colorful();
+        var source = WritePng(colorful, "fonte.png");
+        foreach (var format in StoryLabels.Formats)
+        {
+            var ext = format.FileExtension();
+            var o = new StoryOptions { Intensity = StoryIntensity.Off, Format = format };
+            var files = new List<byte[]>();
+            foreach (var seed in new ulong[] { 21, 22 })
+            {
+                var output = Path.Combine(_tmp, $"limpo-{seed}.{ext}");
+                StoryOptimizer.Process(source, o, StoryParams.Sample(o, seed), output);
+                files.Add(File.ReadAllBytes(output));
+            }
+            Assert.NotEqual(files[0], files[1]);
+            o.CleanMetadata = false;
+            var plain = new List<byte[]>();
+            foreach (var seed in new ulong[] { 21, 22 })
+            {
+                var output = Path.Combine(_tmp, $"puro-{seed}.{ext}");
+                StoryOptimizer.Process(source, o, StoryParams.Sample(o, seed), output);
+                plain.Add(File.ReadAllBytes(output));
+            }
+            Assert.Equal(plain[0], plain[1]);
+            var a = Decode(Path.Combine(_tmp, $"limpo-21.{ext}"))!.Value.Px;
+            var b = Decode(Path.Combine(_tmp, $"puro-21.{ext}"))!.Value.Px;
+            double diff = 0;
+            var worst = 0;
+            for (var i = 0; i < a.Length; i += 4)
+            for (var c = 0; c < 3; c++)
+            {
+                var d = Math.Abs(a[i + c] - b[i + c]);
+                diff += d;
+                worst = Math.Max(worst, d);
+            }
+            var mean = diff / (a.Length / 4 * 3);
+            _out.WriteLine($"Otimizador: hash novo {ext} — diferença média {mean:0.0000} nível, máxima {worst}");
+            Assert.True(mean < 0.05, $"média {mean}");
+            Assert.True(worst <= (format == StoryOutputFormat.Png ? 2 * StoryTextureEffects.HashBlocks : 12), $"máxima {worst}");
+        }
+    }
+
+    /// <summary>Com a chave desligada, o EXIF passa do original para a saída; a orientação vira 1.</summary>
+    [Fact]
+    public void CleanMetadataOffCarriesTheOriginalMetadata()
+    {
+        using var colorful = Colorful(1200, 1600);
+        var source = WriteJpeg(colorful, "entrada.jpg", FakeExif());
+        foreach (var format in StoryLabels.Formats)
+        {
+            var o = new StoryOptions { Format = format, CleanMetadata = false };
+            var output = Path.Combine(_tmp, $"mantido.{format.FileExtension()}");
+            StoryOptimizer.Process(source, o, StoryParams.Sample(o, 4), output);
+            var data = File.ReadAllBytes(output);
+            Assert.True(Contains(data, "SecretCam"), $"{format}: EXIF copiado");
+            Assert.True(Contains(data, "SpyWare"));
+            var exif = StoryMetadata.Read(data).Exif;
+            Assert.NotNull(exif);
+            Assert.Equal(StoryMetadata.ResetOrientation(exif!), exif);
+            using (var codec = SKCodec.Create(output)) Assert.Equal(SKEncodedOrigin.TopLeft, codec.EncodedOrigin);
+            var decoded = Decode(output);
+            Assert.NotNull(decoded);
+            Assert.Equal(1080, decoded!.Value.W);
+            Assert.Equal(1920, decoded.Value.H);
+            if (format == StoryOutputFormat.Jpg) Assert.True(Info(data).Icc, "continua com o perfil sRGB");
+        }
     }
 
     private static string Raw(StoryFit f) => f switch { StoryFit.Cover => "cover", StoryFit.BlurFit => "blurFit", _ => "solid" };

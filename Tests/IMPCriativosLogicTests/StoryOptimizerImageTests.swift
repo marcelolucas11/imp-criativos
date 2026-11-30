@@ -453,6 +453,7 @@ final class StoryOptimizerImageTests: XCTestCase {
                 var o = StoryOptions()
                 o.fit = fit
                 o.intensity = intensity
+                o.zoom = true
                 o.solidColor = .dominant
                 let out = Self.samples.appendingPathComponent("\(i + 1)-\(fit.rawValue)-\(intensity.rawValue).jpg")
                 let t0 = Date()
@@ -463,6 +464,7 @@ final class StoryOptimizerImageTests: XCTestCase {
         // ampliação 4x de um pedaço, para ver ruído e granulação
         var o = StoryOptions()
         o.intensity = .aggressive
+        o.zoom = true
         o.fit = .cover
         let params = StoryParams.sample(o, seed: 100)
         print("zoom agressivo: \(params.summary)")
@@ -501,5 +503,73 @@ final class StoryOptimizerImageTests: XCTestCase {
         let avg = timings.reduce(0, +) / Double(timings.count)
         print("Otimizador: \(String(format: "%.3f", avg)) s por imagem (entrada 4000×3000, \(timings.count) amostras)")
         XCTAssertLessThan(avg, 5, "uma imagem não pode levar mais que alguns segundos")
+    }
+
+    // MARK: - beta.29: hash novo e metadados
+
+    /// Com as variações desligadas, cada versão ainda sai com bytes diferentes (hash novo); sem a limpeza, saem iguais.
+    func testCleanMetadataGivesANewHashEvenWithVariationsOff() throws {
+        let source = write(colorful(), "fonte.png")
+        for format in StoryOutputFormat.allCases {
+            var o = StoryOptions()
+            o.intensity = .off
+            o.format = format
+            var files: [Data] = []
+            for seed: UInt64 in [21, 22] {
+                let out = tmp.appendingPathComponent("limpo-\(seed).\(format.fileExtension)")
+                try StoryOptimizer.process(source: source, options: o, params: StoryParams.sample(o, seed: seed), to: out)
+                files.append(try Data(contentsOf: out))
+            }
+            XCTAssertNotEqual(files[0], files[1], "\(format): cada versão com hash próprio")
+            o.cleanMetadata = false
+            var plain: [Data] = []
+            for seed: UInt64 in [21, 22] {
+                let out = tmp.appendingPathComponent("puro-\(seed).\(format.fileExtension)")
+                try StoryOptimizer.process(source: source, options: o, params: StoryParams.sample(o, seed: seed), to: out)
+                plain.append(try Data(contentsOf: out))
+            }
+            XCTAssertEqual(plain[0], plain[1], "\(format): sem variações e sem hash novo, o arquivo é o mesmo")
+            // a troca de pixels é invisível: média da diferença bem abaixo de 1 nível
+            let a = try XCTUnwrap(decode(tmp.appendingPathComponent("limpo-21.\(format.fileExtension)"))).pixels
+            let b = try XCTUnwrap(decode(tmp.appendingPathComponent("puro-21.\(format.fileExtension)"))).pixels
+            var diff = 0.0, worst = 0
+            for i in stride(from: 0, to: a.count, by: 4) {
+                for c in 0..<3 {
+                    let d = abs(Int(a[i + c]) - Int(b[i + c]))
+                    diff += Double(d); worst = max(worst, d)
+                }
+            }
+            let mean = diff / Double(a.count / 4 * 3)
+            print("Otimizador: hash novo \(format.rawValue) — diferença média \(String(format: "%.4f", mean)) nível, máxima \(worst)")
+            XCTAssertLessThan(mean, 0.05)
+            XCTAssertLessThanOrEqual(worst, format == .png ? 2 * StoryTextureEffects.hashBlocks : 12)
+        }
+    }
+
+    /// Com a chave desligada, EXIF, GPS e o resto passam do original para a saída; a orientação vira 1.
+    func testCleanMetadataOffCarriesTheOriginalMetadata() throws {
+        let source = write(colorful(1200, 1600), "entrada.jpg", type: .jpeg, properties: [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "SecretCam", kCGImagePropertyTIFFSoftware: "SpyWare 9"],
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 29.95, kCGImagePropertyGPSLatitudeRef: "S"],
+        ])
+        for format in StoryOutputFormat.allCases {
+            var o = StoryOptions()
+            o.format = format
+            o.cleanMetadata = false
+            let out = tmp.appendingPathComponent("mantido.\(format.fileExtension)")
+            try StoryOptimizer.process(source: source, options: o, params: StoryParams.sample(o, seed: 4), to: out)
+            let data = try Data(contentsOf: out)
+            XCTAssertNotNil(data.range(of: Data("SecretCam".utf8)), "\(format): EXIF copiado")
+            let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(CGImageSourceCreateWithURL(out as CFURL, nil)!, 0, nil) as? [CFString: Any])
+            XCTAssertEqual((props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1, 1, "\(format): orientação acertada")
+            let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+            XCTAssertEqual(tiff?[kCGImagePropertyTIFFMake] as? String, "SecretCam")
+            XCTAssertNotNil(props[kCGImagePropertyGPSDictionary], "\(format): GPS copiado")
+            let decoded = try XCTUnwrap(decode(out))
+            XCTAssertEqual(decoded.image.width, 1080)
+            XCTAssertEqual(decoded.image.height, 1920)
+            if format == .jpg { XCTAssertTrue(jpegInfo(data).icc, "continua com o perfil sRGB") }
+        }
     }
 }

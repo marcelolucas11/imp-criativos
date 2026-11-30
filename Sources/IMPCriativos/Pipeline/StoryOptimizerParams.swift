@@ -68,6 +68,8 @@ enum StorySolidColor: String, CaseIterable, Identifiable, Codable {
 }
 
 enum StoryIntensity: String, CaseIterable, Identifiable, Codable {
+    /// 1.0.0-beta.29: nenhuma variação sutil (só o enquadramento 9:16).
+    case off
     case light
     case moderate
     /// 1.0.0-beta.22: níveis maiores.
@@ -79,6 +81,7 @@ enum StoryIntensity: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
+        case .off: return "Desligado"
         case .light: return "Leve"
         case .moderate: return "Moderado"
         case .normal: return "Normal"
@@ -89,6 +92,7 @@ enum StoryIntensity: String, CaseIterable, Identifiable, Codable {
 
     var hint: String {
         switch self {
+        case .off: return StoryIntensity.offHint
         case .light: return "Imperceptível."
         case .moderate: return "Quase imperceptível (os intervalos do pedido original)."
         case .normal: return "Percebe-se de perto, comparando lado a lado. Liga riscos diagonais, perspectiva, temperatura e vinheta."
@@ -96,6 +100,14 @@ enum StoryIntensity: String, CaseIterable, Identifiable, Codable {
         case .custom: return "Uma chave e um limite por etapa."
         }
     }
+}
+
+extension StoryIntensity {
+    static let offHint = "Nenhuma variação: a imagem só é enquadrada em 9:16 e gravada em JPEG com qualidade fixa 92. As linhas e as texturas abaixo continuam valendo."
+    static let zoomHint = "Desligado: a imagem não é ampliada, cortada, girada nem inclinada além do enquadramento 9:16. Ligado: amplia um pouco para o micro-recorte, a micro-rotação e a micro-perspectiva da intensidade escolhida."
+    static let zoomOffCustomNote = "O Zoom está desligado: micro-recorte, micro-rotação e micro-perspectiva não rodam. Ligue o Zoom acima para usá-los."
+    static let cleanMetadataOnHint = "Grava sem EXIF, GPS, XMP, IPTC, datas nem comentários (só o perfil de cor sRGB) e muda alguns pixels de forma invisível, para cada arquivo ter um hash (MD5/SHA) novo, diferente do original e das outras versões."
+    static let cleanMetadataOffHint = "Desligado: copia os metadados do arquivo original (EXIF, XMP, IPTC e comentários) para a saída, com a orientação acertada, e não troca nenhum pixel. O IPTC só passa de JPEG para JPEG, e os textos de um PNG só para PNG."
 }
 
 enum StoryOutputFormat: String, CaseIterable, Identifiable, Codable {
@@ -184,6 +196,8 @@ struct StoryAdjustments: Codable, Equatable {
     static let diagonalRange: ClosedRange<Double> = 1...12
     static let vignetteRange: ClosedRange<Double> = 0...15
     static let qualityRange: ClosedRange<Int> = 88...93
+    /// 1.0.0-beta.29: qualidade do JPEG com as variações desligadas (sem sorteio).
+    static let fixedQuality = 92
 
     /// Leve (imperceptível): intervalos curtos, sem deslocamento de canal nem granulação.
     static let light: StoryAdjustments = {
@@ -197,6 +211,23 @@ struct StoryAdjustments: Codable, Equatable {
         a.chromaticShift = false
         a.filmGrain = false
         a.grainMaxOpacityPercent = 1.5
+        return a
+    }()
+
+    /// 1.0.0-beta.29: Desligado — nenhuma etapa. Os limites do Leve ficam guardados só para o sorteio consumir os mesmos números.
+    static let off: StoryAdjustments = {
+        var a = StoryAdjustments.light
+        a.geometry = false
+        a.perspective = false
+        a.photometric = false
+        a.temperature = false
+        a.noise = false
+        a.chromaticShift = false
+        a.filmGrain = false
+        a.diagonal = false
+        a.vignette = false
+        a.detail = false
+        a.jpegVariation = false
         return a
     }()
 
@@ -705,6 +736,10 @@ struct StoryOptions: Codable, Equatable {
     var customInkLines = StoryLineSettings.preset(.balanced, style: .ink)
     /// 1.0.0-beta.28: Personalizado das Listras suaves.
     var customStripeLines = StoryLineSettings.preset(.balanced, style: .stripe)
+    /// 1.0.0-beta.29: Zoom (micro-recorte, micro-rotação e micro-perspectiva). Desligado de fábrica: só amplia quando ligado.
+    var zoom = false
+    /// 1.0.0-beta.29: limpar hash e metadados. Ligado de fábrica. Desligado, os metadados do original passam para a saída.
+    var cleanMetadata = true
 
     static let versionsRange: ClosedRange<Int> = 1...10
 
@@ -712,15 +747,23 @@ struct StoryOptions: Codable, Equatable {
 
     var versions: Int { min(max(versionsPerImage, Self.versionsRange.lowerBound), Self.versionsRange.upperBound) }
 
-    /// Etapas e limites em vigor, conforme a intensidade escolhida.
+    /// Etapas e limites em vigor, conforme a intensidade escolhida. beta.29: sem o Zoom, nada que amplie a imagem
+    /// (micro-recorte, micro-rotação e micro-perspectiva) roda, em nenhuma intensidade.
     var adjustments: StoryAdjustments {
+        var a: StoryAdjustments
         switch intensity {
-        case .light: return .light
-        case .moderate: return .moderate
-        case .normal: return .normal
-        case .aggressive: return .aggressive
-        case .custom: return custom.clamped()
+        case .off: return .off
+        case .light: a = .light
+        case .moderate: a = .moderate
+        case .normal: a = .normal
+        case .aggressive: a = .aggressive
+        case .custom: a = custom.clamped()
         }
+        if !zoom {
+            a.geometry = false
+            a.perspective = false
+        }
+        return a
     }
 
     /// Serrilhado, aberração e ofuscação do nível escolhido (sem as linhas).
@@ -755,6 +798,14 @@ struct StoryOptions: Codable, Equatable {
             case .stripe: customStripeLines = newValue
             }
         }
+    }
+
+    /// Texto da seção Saída (beta.29: depende das variações e da chave de limpeza).
+    static func formatHint(_ o: StoryOptions) -> String {
+        let meta = o.cleanMetadata ? "só com perfil sRGB (sem EXIF, XMP, IPTC nem comentários)" : "com os metadados do original"
+        if o.format == .png { return "PNG sem perda (arquivos bem maiores), " + meta + "." }
+        let quality = o.intensity == .off ? "qualidade fixa \(StoryAdjustments.fixedQuality)" : "qualidade sorteada entre 88 e 93"
+        return "JPEG pela libjpeg-turbo, " + quality + ", " + meta + "."
     }
 
     /// Troca o estilo das linhas. As Listras suaves são de uma direção só (`/`, como a referência): se a direção estava
@@ -813,6 +864,9 @@ struct StoryOptions: Codable, Equatable {
         customToneLines = (try? c.decodeIfPresent(StoryLineSettings.self, forKey: .customToneLines)) ?? d.customToneLines
         customInkLines = (try? c.decodeIfPresent(StoryLineSettings.self, forKey: .customInkLines)) ?? d.customInkLines
         customStripeLines = (try? c.decodeIfPresent(StoryLineSettings.self, forKey: .customStripeLines)) ?? d.customStripeLines
+        // beta.29: salvo antes desta versão → Zoom desligado e limpeza ligada (os padrões de fábrica)
+        zoom = (try? c.decodeIfPresent(Bool.self, forKey: .zoom)) ?? d.zoom
+        cleanMetadata = (try? c.decodeIfPresent(Bool.self, forKey: .cleanMetadata)) ?? d.cleanMetadata
         if let on = try? c.decodeIfPresent(Bool.self, forKey: .linesEnabled) {
             linesEnabled = on
             lineStyle = (try? c.decodeIfPresent(StoryLineStyle.self, forKey: .lineStyle)) ?? d.lineStyle
@@ -920,6 +974,8 @@ struct StoryParams: Equatable {
     var blurAngle: Double = 0
     var quality = 90
     var progressive = false
+    /// 1.0.0-beta.29: semente da troca invisível de pixels que dá um hash novo ao arquivo (0 = não troca nada).
+    var hashSeed: UInt64 = 0
     var chroma444 = false
     /// Código aleatório do nome do arquivo (ex.: a8f3k).
     var code = "00000"
@@ -963,13 +1019,16 @@ struct StoryParams: Equatable {
         // 1.0.0-beta.25: sorteios do Tom, também no fim
         let lineAngleU = unit()
         let lineSeed = rng.next()
+        // 1.0.0-beta.29: hash novo, também no fim
+        let hashSeed = rng.next()
         /// 70% a 100% do nível escolhido.
         func level(_ percent: Double, _ u: Double) -> Double { percent / 100 * (0.7 + 0.3 * u) }
 
         var p = StoryParams()
         p.code = code
         p.mirror = options.mirror
-        p.quality = q
+        p.quality = options.intensity == .off ? StoryAdjustments.fixedQuality : q
+        if options.cleanMetadata { p.hashSeed = hashSeed == 0 ? 1 : hashSeed }
 
         if a.geometry {
             let lo = min(a.cropMinPercent, a.cropMaxPercent)
@@ -1076,6 +1135,9 @@ struct StoryParams: Equatable {
     /// Há alguma etapa que roda sobre os pixels já desenhados (serrilhado e linhas)?
     var needsRasterPass: Bool { jitterLevel > 0 || lineOpacity > 0 }
 
+    /// 1.0.0-beta.29: há algo a fazer nos pixels prontos (serrilhado, linhas ou a troca de pixels do hash novo)?
+    var needsPixelPass: Bool { needsRasterPass || hashSeed != 0 }
+
     /// Algum efeito de textura (linhas, serrilhado, aberração ou ofuscação) está ligado nesta imagem?
     var hasTexture: Bool {
         needsRasterPass || aberrationDX != 0 || aberrationDY != 0 || bloomLevel > 0
@@ -1148,6 +1210,7 @@ struct StoryParams: Equatable {
         if aberrationDX != 0 || aberrationDY != 0 { parts.append("aberração RGB \(aberrationDX),\(aberrationDY)px") }
         if bloomLevel > 0 { parts.append(String(format: "ofuscação %.0f%%", bloomLevel * 100)) }
         if mirror { parts.append("espelhado") }
+        if hashSeed != 0 { parts.append("hash novo") }
         parts.append("q\(quality)\(progressive ? " progressivo" : "")\(chroma444 ? " 4:4:4" : " 4:2:0")")
         return parts.joined(separator: " · ")
     }

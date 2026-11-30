@@ -245,8 +245,11 @@ final class StoryBatch: ObservableObject {
         totalOutputs = jobs.count
         let cap = Self.concurrency
         let started = Date()
+        // beta.29: zoom e limpeza em partes separadas (o compilador do Swift demora com uma interpolação longa demais)
+        let zoomNote: String = opts.intensity != .off && opts.zoom ? " · zoom" : ""
+        let cleanNote: String = opts.cleanMetadata ? "hash novo, sem metadados" : "metadados mantidos"
         AppLog.info(.exportacao, "Otimizador em Lote: \(total) imagem(ns) × \(versions) versão(ões) → \(dest.lastPathComponent)",
-                    details: "Enquadramento: \(opts.fit.label) · Intensidade: \(opts.intensity.label) · Linhas: \(opts.linesEnabled ? "\(opts.lineStyle.label), \(opts.lineDirection.label.lowercased())" : "não") · Texturas: \(opts.texturePreset.label) · Formato: \(opts.format.label)\(opts.mirror ? " · espelhado" : "")")
+                    details: "Enquadramento: \(opts.fit.label) · Intensidade: \(opts.intensity.label) · Linhas: \(opts.linesEnabled ? "\(opts.lineStyle.label), \(opts.lineDirection.label.lowercased())" : "não") · Texturas: \(opts.texturePreset.label) · Formato: \(opts.format.label)\(opts.mirror ? " · espelhado" : "")" + zoomNote + " · " + cleanNote)
 
         runTask = Task { [weak self] in
             await BoundedParallel.run(jobs, limit: { cap }, work: { job -> Void? in

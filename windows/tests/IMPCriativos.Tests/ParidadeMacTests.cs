@@ -82,7 +82,13 @@ public class ParidadeMacTests
 
         var cases = new List<(string, StoryOptions)>();
         foreach (var i in StoryLabels.Intensities)
+        {
             cases.Add(($"int-{Raw(i)}", new StoryOptions { Intensity = i }));
+            // 1.0.0-beta.29: com o Zoom ligado
+            cases.Add(($"zoom-{Raw(i)}", new StoryOptions { Intensity = i, Zoom = true }));
+        }
+        // 1.0.0-beta.29: sem a limpeza de hash e metadados
+        cases.Add(("limpeza-off", new StoryOptions { Intensity = StoryIntensity.Normal, Zoom = true, CleanMetadata = false }));
         foreach (var preset in StoryLabels.Presets)
         foreach (var style in StoryLabels.Styles)
         {
@@ -109,7 +115,7 @@ public class ParidadeMacTests
                 D(p.Vignette), D(p.LineOpacity), $"{p.LineSpacing}", $"{p.LineThickness}", Raw(p.LineDirection), Raw(p.LineBlend),
                 $"{p.LinePhase}", $"{p.LinePhase2}", Raw(p.LineStyle), D(p.LineAngle), D(p.LineIrregularity), $"{p.LineSeed}",
                 D(p.JitterLevel), $"{p.JitterSeed}", $"{p.AberrationDX}", $"{p.AberrationDY}", D(p.BloomLevel), D(p.BlurAngle),
-                $"{p.Quality}", B(p.Progressive), B(p.Chroma444), p.Code,
+                $"{p.Quality}", B(p.Progressive), B(p.Chroma444), p.Code, $"{p.HashSeed}",
             };
             o[$"params.{name}.{seed}.v{v}"] = string.Join(";", f);
             o[$"summary.{name}.{seed}.v{v}"] = p.Summary;

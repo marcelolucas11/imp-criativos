@@ -585,4 +585,39 @@ enum StoryTextureEffects {
         }
         px = out
     }
+
+    // MARK: - Hash novo (beta.29)
+
+    /// Quantos blocos mudam e o tamanho de cada um (alinhado aos blocos 16×16 do JPEG 4:2:0).
+    static let hashBlocks = 8
+    static let hashBlockSize = 16
+    /// Quanto cada canal anda no bloco (em níveis de 0–255). ±2 num quadrado de 16 px é invisível, mas muda o
+    /// coeficiente DC do JPEG mesmo com qualidade 93, então o arquivo sai com bytes (e hash) diferentes.
+    static let hashDelta = 2
+
+    /// Troca invisível de pixels para o arquivo ter um hash novo (MD5/SHA), diferente do original e de outra versão.
+    /// Sorteia `hashBlocks` blocos de 16×16 (posição e sentido) a partir de `seed` e soma ou tira `hashDelta` nos três
+    /// canais de cada pixel do bloco (sem passar de 0 nem de 255: perto da ponta, anda para o outro lado).
+    /// A mesma semente dá sempre os mesmos blocos, no Mac e no Windows.
+    static func applyHashNudge(_ px: inout [UInt8], width W: Int, height H: Int, seed: UInt64) {
+        guard seed != 0, W > 0, H > 0, px.count >= W * H * 4 else { return }
+        var rng = SeededRandom(seed: seed)
+        let b = hashBlockSize, d = hashDelta
+        let cols = UInt64(max(1, W / b)), rows = UInt64(max(1, H / b))
+        for _ in 0..<hashBlocks {
+            let bx = Int(rng.next() % cols) * b
+            let by = Int(rng.next() % rows) * b
+            let up = rng.next() & 1 == 1
+            for y in by..<min(by + b, H) {
+                for x in bx..<min(bx + b, W) {
+                    let o = (y * W + x) * 4
+                    for c in 0..<3 {
+                        let v = Int(px[o + c])
+                        let n = up ? (v <= 255 - d ? v + d : v - d) : (v >= d ? v - d : v + d)
+                        px[o + c] = UInt8(n)
+                    }
+                }
+            }
+        }
+    }
 }

@@ -14,7 +14,10 @@ import CTurboJPEG
 ///   → micro-recorte/rotação → micro-perspectiva → brilho/contraste/saturação → temperatura → nitidez ou suavização
 ///   → deslocamento de canal → granulação → riscos diagonais → vinheta → aberração cromática RGB → bloom/ofuscação
 ///   → micro-ruído → pixels novos em sRGB → serrilhado das bordas → linhas diagonais (na CPU, pixel exato)
-///   → JPEG (libjpeg-turbo) ou PNG (ImageIO), sem metadados.
+///   → hash novo (troca invisível de pixels) → JPEG (libjpeg-turbo) ou PNG (ImageIO), sem metadados.
+///
+/// 1.0.0-beta.29: o hash novo e a limpeza dos metadados dependem da chave "Limpar hash e metadados" (ligada de fábrica).
+/// Desligada, não há troca de pixels e os metadados do original são copiados para a saída (StoryMetadata).
 ///
 /// 1.0.0-beta.23: o serrilhado e as linhas rodam depois de desenhar os pixels (ver StoryTextureEffects) e nessa ordem de
 /// propósito: as linhas, sendo de alto contraste, seriam tratadas como borda se entrassem antes do serrilhado.
@@ -364,15 +367,19 @@ enum StoryOptimizer {
     }
 
     /// Etapas de textura que rodam nos pixels (beta.23): serrilhado das bordas e, por último, as linhas diagonais.
-    /// Sem nenhuma das duas ligadas, devolve o mesmo `Raster` sem copiar nada.
+    /// beta.29: depois de tudo, a troca invisível de pixels do hash novo (chave "Limpar hash e metadados").
+    /// Sem nada disso ligado, devolve o mesmo `Raster` sem copiar nada.
     static func applyTexture(_ raster: Raster, params: StoryParams) throws -> Raster {
-        guard params.needsRasterPass else { return raster }
+        guard params.needsPixelPass else { return raster }
         var px = raster.pixels
         if params.jitterLevel > 0 {
             StoryTextureEffects.applyEdgeJitter(&px, width: width, height: height, level: params.jitterLevel, seed: params.jitterSeed)
         }
         if params.lineOpacity > 0 {
             StoryTextureEffects.applyLines(&px, width: width, height: height, params: params)
+        }
+        if params.hashSeed != 0 {
+            StoryTextureEffects.applyHashNudge(&px, width: width, height: height, seed: params.hashSeed)
         }
         return try rebuild(px)
     }
@@ -447,7 +454,11 @@ enum StoryOptimizer {
             guard let cg = loadSource(url) else { throw Failure.unreadable }
             let composed = compose(cg, options: options, params: params, background: backgroundColor(for: cg, options: options))
             let raster = try applyTexture(rasterize(composed), params: params)
-            let data = try (options.format == .jpg ? encodeJPEG(raster, params: params) : encodePNG(raster))
+            var data = try (options.format == .jpg ? encodeJPEG(raster, params: params) : encodePNG(raster))
+            // beta.29: com "Limpar hash e metadados" desligado, os metadados do original passam para a saída
+            if !options.cleanMetadata, let original = try? Data(contentsOf: url) {
+                data = StoryMetadata.carry(from: original, into: data)
+            }
             try data.write(to: output, options: .atomic)
             return data.count
         }
@@ -457,7 +468,7 @@ enum StoryOptimizer {
     static func preview(_ source: CGImage, options: StoryOptions, params: StoryParams) -> CGImage? {
         let composed = compose(source, options: options, params: params, background: backgroundColor(for: source, options: options))
         // serrilhado e linhas rodam nos pixels: o preview passa pelo mesmo caminho do arquivo final
-        if params.needsRasterPass {
+        if params.needsPixelPass {
             return (try? applyTexture(rasterize(composed), params: params))?.image
         }
         return context.createCGImage(composed, from: canvas, format: .RGBA8, colorSpace: srgb)

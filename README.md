@@ -49,9 +49,9 @@ Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘O
 
 - Arraste até **100 imagens** (JPG, PNG, WebP, HEIC) ou uma pasta; miniaturas com status, remover item ou limpar tudo.
 - **Enquadramento 9:16 (1080×1920):** Preencher (corta o excesso), Fundo desfocado (imagem inteira + cópia desfocada em cima e embaixo) ou Cor sólida (preto, cor dominante ou cor escolhida).
-- **Limpeza de metadados:** cada imagem é redesenhada do zero; EXIF, IPTC, XMP, GPS, comentários e perfis antigos não passam. O arquivo sai só com perfil sRGB.
-- **Variações sorteadas por imagem**, em cinco níveis: Leve, Moderado, Normal, Agressivo e Personalizado. Os ajustes:
-  - micro-recorte e rotação (Moderado: 0,5–1,5% e ±0,8°; Agressivo: até 5% e ±2°) e micro-perspectiva;
+- **Limpar hash e metadados** (ligado de fábrica): cada imagem é redesenhada do zero; EXIF, IPTC, XMP, GPS, comentários e perfis antigos não passam, e o arquivo sai só com perfil sRGB. Uma troca invisível de pixels (8 blocos de 16 px, ±2 níveis) dá a cada arquivo um hash (MD5/SHA) novo, mesmo com as variações desligadas. Desligado, os metadados do original passam para a saída (com a orientação acertada) e nenhum pixel é trocado.
+- **Variações sorteadas por imagem**, em seis níveis: Desligado, Leve, Moderado, Normal, Agressivo e Personalizado. Os ajustes:
+  - micro-recorte e rotação (Moderado: 0,5–1,5% e ±0,8°; Agressivo: até 5% e ±2°) e micro-perspectiva, só com a chave **Zoom** ligada (desligada de fábrica);
   - brilho, contraste e saturação, e temperatura de cor;
   - micro-ruído e **riscos diagonais pixel a pixel** (uma linha escurece, a seguinte clareia, a outra mantém o tom original);
   - deslocamento de 1px ou 2px no canal R ou B e granulação de filme;

@@ -1369,4 +1369,50 @@ final class StoryTextureTests: XCTestCase {
         try StoryOptimizer.process(source: source, options: o, params: other, to: c)
         XCTAssertNotEqual(try Data(contentsOf: a), try Data(contentsOf: c))
     }
+
+    // MARK: - beta.29: hash novo
+
+    /// Blocos sorteados pela semente 12345 (os mesmos valores estão no teste do Windows).
+    func testHashNudgeChangesTheExpectedBlocksByTwoLevels() {
+        let W = 1080, H = 1920
+        var px = [UInt8](repeating: 128, count: W * H * 4)
+        StoryTextureEffects.applyHashNudge(&px, width: W, height: H, seed: 12345)
+        let expected: [(Int, Int, Bool)] = [(16, 1872, true), (848, 48, false), (672, 1088, true), (400, 1232, false),
+                                            (256, 848, false), (160, 832, false), (944, 1840, true), (672, 752, true)]
+        var changed = 0
+        for y in 0..<H {
+            for x in 0..<W {
+                let o = (y * W + x) * 4
+                if px[o] != 128 || px[o + 1] != 128 || px[o + 2] != 128 { changed += 1 }
+                XCTAssertTrue(px[o] == px[o + 1] && px[o + 1] == px[o + 2], "o mesmo valor nos três canais")
+            }
+        }
+        XCTAssertEqual(changed, 8 * 16 * 16)
+        for (bx, by, up) in expected {
+            for (x, y) in [(bx, by), (bx + 15, by + 15)] {
+                XCTAssertEqual(Int(px[(y * W + x) * 4]), up ? 130 : 126, "bloco (\(bx),\(by))")
+            }
+        }
+        XCTAssertEqual(px[(0 * W + 0) * 4], 128)
+    }
+
+    func testHashNudgeStaysInsideTheRangeAndIsDeterministic() {
+        let W = 64, H = 48
+        var white = [UInt8](repeating: 255, count: W * H * 4)
+        var black = [UInt8](repeating: 0, count: W * H * 4)
+        StoryTextureEffects.applyHashNudge(&white, width: W, height: H, seed: 9)
+        StoryTextureEffects.applyHashNudge(&black, width: W, height: H, seed: 9)
+        XCTAssertTrue(white.contains(253), "no branco puro anda para baixo")
+        XCTAssertTrue(white.allSatisfy { $0 >= 255 - 2 * 8 }, "nunca passa de 255 nem anda mais de 2 por bloco")
+        XCTAssertTrue(black.contains(2), "no preto puro anda para cima")
+        XCTAssertTrue(black.allSatisfy { $0 <= 2 * 8 })
+        var a = [UInt8](repeating: 77, count: W * H * 4), b = a, c = a, d = a
+        StoryTextureEffects.applyHashNudge(&a, width: W, height: H, seed: 5)
+        StoryTextureEffects.applyHashNudge(&b, width: W, height: H, seed: 5)
+        StoryTextureEffects.applyHashNudge(&c, width: W, height: H, seed: 6)
+        StoryTextureEffects.applyHashNudge(&d, width: W, height: H, seed: 0)
+        XCTAssertEqual(a, b)
+        XCTAssertNotEqual(a, c)
+        XCTAssertEqual(d, [UInt8](repeating: 77, count: W * H * 4), "semente 0 = não troca nada")
+    }
 }

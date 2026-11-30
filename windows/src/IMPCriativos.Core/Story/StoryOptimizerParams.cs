@@ -49,7 +49,8 @@ public enum StoryFit { Cover, BlurFit, Solid }
 
 public enum StorySolidColor { Black, Dominant, Custom }
 
-public enum StoryIntensity { Light, Moderate, Normal, Aggressive, Custom }
+/// <summary>1.0.0-beta.29: <c>Off</c> = nenhuma variação sutil (só o enquadramento 9:16).</summary>
+public enum StoryIntensity { Off, Light, Moderate, Normal, Aggressive, Custom }
 
 public enum StoryOutputFormat { Jpg, Png }
 
@@ -73,7 +74,7 @@ public static class StoryLabels
 {
     public static readonly StoryFit[] Fits = { StoryFit.Cover, StoryFit.BlurFit, StoryFit.Solid };
     public static readonly StorySolidColor[] SolidColors = { StorySolidColor.Black, StorySolidColor.Dominant, StorySolidColor.Custom };
-    public static readonly StoryIntensity[] Intensities = { StoryIntensity.Light, StoryIntensity.Moderate, StoryIntensity.Normal, StoryIntensity.Aggressive, StoryIntensity.Custom };
+    public static readonly StoryIntensity[] Intensities = { StoryIntensity.Off, StoryIntensity.Light, StoryIntensity.Moderate, StoryIntensity.Normal, StoryIntensity.Aggressive, StoryIntensity.Custom };
     public static readonly StoryOutputFormat[] Formats = { StoryOutputFormat.Jpg, StoryOutputFormat.Png };
     public static readonly StoryNaming[] Namings = { StoryNaming.Sequential, StoryNaming.SequentialCode };
     public static readonly StoryLineDirection[] Directions = { StoryLineDirection.Backslash, StoryLineDirection.Slash, StoryLineDirection.Cross, StoryLineDirection.Random };
@@ -104,6 +105,7 @@ public static class StoryLabels
 
     public static string Label(this StoryIntensity i) => i switch
     {
+        StoryIntensity.Off => "Desligado",
         StoryIntensity.Light => "Leve",
         StoryIntensity.Moderate => "Moderado",
         StoryIntensity.Normal => "Normal",
@@ -113,12 +115,20 @@ public static class StoryLabels
 
     public static string Hint(this StoryIntensity i) => i switch
     {
+        StoryIntensity.Off => OffHint,
         StoryIntensity.Light => "Imperceptível.",
         StoryIntensity.Moderate => "Quase imperceptível (os intervalos do pedido original).",
         StoryIntensity.Normal => "Percebe-se de perto, comparando lado a lado. Liga riscos diagonais, perspectiva, temperatura e vinheta.",
         StoryIntensity.Aggressive => "Diferença visível (cor, enquadramento e textura), mas o olho reconhece que é a mesma peça. Confira no preview.",
         _ => "Uma chave e um limite por etapa.",
     };
+
+    // 1.0.0-beta.29: textos das chaves Desligado, Zoom e Limpar hash e metadados (iguais aos do Mac)
+    public const string OffHint = "Nenhuma variação: a imagem só é enquadrada em 9:16 e gravada em JPEG com qualidade fixa 92. As linhas e as texturas abaixo continuam valendo.";
+    public const string ZoomHint = "Desligado: a imagem não é ampliada, cortada, girada nem inclinada além do enquadramento 9:16. Ligado: amplia um pouco para o micro-recorte, a micro-rotação e a micro-perspectiva da intensidade escolhida.";
+    public const string ZoomOffCustomNote = "O Zoom está desligado: micro-recorte, micro-rotação e micro-perspectiva não rodam. Ligue o Zoom acima para usá-los.";
+    public const string CleanMetadataOnHint = "Grava sem EXIF, GPS, XMP, IPTC, datas nem comentários (só o perfil de cor sRGB) e muda alguns pixels de forma invisível, para cada arquivo ter um hash (MD5/SHA) novo, diferente do original e das outras versões.";
+    public const string CleanMetadataOffHint = "Desligado: copia os metadados do arquivo original (EXIF, XMP, IPTC e comentários) para a saída, com a orientação acertada, e não troca nenhum pixel. O IPTC só passa de JPEG para JPEG, e os textos de um PNG só para PNG.";
 
     public static string Label(this StoryOutputFormat f) => f == StoryOutputFormat.Jpg ? "JPEG" : "PNG";
     public static string FileExtension(this StoryOutputFormat f) => f == StoryOutputFormat.Jpg ? "jpg" : "png";
@@ -239,12 +249,23 @@ public sealed record StoryAdjustments
     public static readonly (double Lo, double Hi) DiagonalRange = (1, 12);
     public static readonly (double Lo, double Hi) VignetteRange = (0, 15);
     public static readonly (int Lo, int Hi) QualityRange = (88, 93);
+    /// <summary>1.0.0-beta.29: qualidade do JPEG com as variações desligadas (sem sorteio).</summary>
+    public const int FixedQuality = 92;
 
     /// <summary>Leve (imperceptível): intervalos curtos, sem deslocamento de canal nem granulação.</summary>
     public static StoryAdjustments Light => new()
     {
         CropMaxPercent = 0.8, RotationMaxDegrees = 0.3, BrightnessMaxPercent = 1, ContrastMaxPercent = 1,
         SaturationMaxPercent = 1.5, NoiseMaxAmplitude = 2.5, ChromaticShift = false, FilmGrain = false, GrainMaxOpacityPercent = 1.5,
+    };
+
+    /// <summary>
+    /// 1.0.0-beta.29: Desligado — nenhuma etapa. Os limites do Leve ficam guardados só para o sorteio consumir os mesmos números.
+    /// </summary>
+    public static StoryAdjustments Off => Light with
+    {
+        Geometry = false, Perspective = false, Photometric = false, Temperature = false, Noise = false, ChromaticShift = false,
+        FilmGrain = false, Diagonal = false, Vignette = false, Detail = false, JpegVariation = false,
     };
 
     /// <summary>Moderado: os intervalos do pedido original (beta.21), com todas as etapas de lá ligadas.</summary>
@@ -582,22 +603,46 @@ public sealed class StoryOptions
     public StoryLineSettings CustomInkLines { get; set; } = StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Ink);
     /// <summary>1.0.0-beta.28: Personalizado das Listras suaves.</summary>
     public StoryLineSettings CustomStripeLines { get; set; } = StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Stripe);
+    /// <summary>1.0.0-beta.29: Zoom (micro-recorte, micro-rotação e micro-perspectiva). Desligado de fábrica: só amplia quando ligado.</summary>
+    public bool Zoom { get; set; }
+    /// <summary>1.0.0-beta.29: limpar hash e metadados. Ligado de fábrica. Desligado, os metadados do original passam para a saída.</summary>
+    public bool CleanMetadata { get; set; } = true;
 
     public const int VersionsMin = 1;
     public const int VersionsMax = 10;
 
     [JsonIgnore] public int Versions => Math.Min(Math.Max(VersionsPerImage, VersionsMin), VersionsMax);
 
-    /// <summary>Etapas e limites em vigor, conforme a intensidade escolhida.</summary>
+    /// <summary>
+    /// Etapas e limites em vigor, conforme a intensidade escolhida. beta.29: sem o Zoom, nada que amplie a imagem
+    /// (micro-recorte, micro-rotação e micro-perspectiva) roda, em nenhuma intensidade.
+    /// </summary>
     [JsonIgnore]
-    public StoryAdjustments Adjustments => Intensity switch
+    public StoryAdjustments Adjustments
     {
-        StoryIntensity.Light => StoryAdjustments.Light,
-        StoryIntensity.Moderate => StoryAdjustments.Moderate,
-        StoryIntensity.Normal => StoryAdjustments.Normal,
-        StoryIntensity.Aggressive => StoryAdjustments.Aggressive,
-        _ => Custom.Clamped(),
-    };
+        get
+        {
+            if (Intensity == StoryIntensity.Off) return StoryAdjustments.Off;
+            var a = Intensity switch
+            {
+                StoryIntensity.Light => StoryAdjustments.Light,
+                StoryIntensity.Moderate => StoryAdjustments.Moderate,
+                StoryIntensity.Normal => StoryAdjustments.Normal,
+                StoryIntensity.Aggressive => StoryAdjustments.Aggressive,
+                _ => Custom.Clamped(),
+            };
+            return Zoom ? a : a with { Geometry = false, Perspective = false };
+        }
+    }
+
+    /// <summary>Texto da seção Saída (beta.29: depende das variações e da chave de limpeza).</summary>
+    public static string FormatHint(StoryOptions o)
+    {
+        var meta = o.CleanMetadata ? "só com perfil sRGB (sem EXIF, XMP, IPTC nem comentários)" : "com os metadados do original";
+        if (o.Format == StoryOutputFormat.Png) return "PNG sem perda (arquivos bem maiores), " + meta + ".";
+        var quality = o.Intensity == StoryIntensity.Off ? $"qualidade fixa {StoryAdjustments.FixedQuality}" : "qualidade sorteada entre 88 e 93";
+        return "JPEG pela libjpeg-turbo, " + quality + ", " + meta + ".";
+    }
 
     /// <summary>Serrilhado, aberração e ofuscação do nível escolhido (sem as linhas).</summary>
     public static StoryTexture BaseTexture(StoryTexturePreset preset) => preset switch
@@ -718,6 +763,9 @@ public sealed class StoryOptionsConverter : JsonConverter<StoryOptions>
         o.CustomToneLines = StoryJson.Get(c, "customToneLines", d.CustomToneLines, options);
         o.CustomInkLines = StoryJson.Get(c, "customInkLines", d.CustomInkLines, options);
         o.CustomStripeLines = StoryJson.Get(c, "customStripeLines", d.CustomStripeLines, options);
+        // beta.29: salvo antes desta versão → Zoom desligado e limpeza ligada (os padrões de fábrica)
+        o.Zoom = StoryJson.Get(c, "zoom", d.Zoom, options);
+        o.CleanMetadata = StoryJson.Get(c, "cleanMetadata", d.CleanMetadata, options);
         if (c.TryGetProperty("linesEnabled", out var le) && le.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
             o.LinesEnabled = le.GetBoolean();
@@ -779,6 +827,8 @@ public sealed class StoryOptionsConverter : JsonConverter<StoryOptions>
         JsonSerializer.Serialize(writer, v.CustomInkLines, options);
         writer.WritePropertyName("customStripeLines");
         JsonSerializer.Serialize(writer, v.CustomStripeLines, options);
+        writer.WriteBoolean("zoom", v.Zoom);
+        writer.WriteBoolean("cleanMetadata", v.CleanMetadata);
         writer.WriteEndObject();
     }
 }
@@ -859,6 +909,8 @@ public sealed record StoryParams
     public int Quality { get; set; } = 90;
     public bool Progressive { get; set; }
     public bool Chroma444 { get; set; }
+    /// <summary>1.0.0-beta.29: semente da troca invisível de pixels que dá um hash novo ao arquivo (0 = não troca nada).</summary>
+    public ulong HashSeed { get; set; }
     /// <summary>Código aleatório do nome do arquivo (ex.: a8f3k).</summary>
     public string Code { get; set; } = "00000";
 
@@ -882,7 +934,8 @@ public sealed record StoryParams
                LineAngle == o.LineAngle && LineIrregularity == o.LineIrregularity && LineSeed == o.LineSeed &&
                JitterLevel == o.JitterLevel && JitterSeed == o.JitterSeed && AberrationDX == o.AberrationDX &&
                AberrationDY == o.AberrationDY && BloomLevel == o.BloomLevel && BlurAngle == o.BlurAngle &&
-               Quality == o.Quality && Progressive == o.Progressive && Chroma444 == o.Chroma444 && Code == o.Code;
+               Quality == o.Quality && Progressive == o.Progressive && Chroma444 == o.Chroma444 && Code == o.Code &&
+               HashSeed == o.HashSeed;
     }
 
     public override int GetHashCode() => HashCode.Combine(Code, Quality, CropFraction, RotationDegrees, JitterSeed, LineSeed);
@@ -928,10 +981,17 @@ public sealed record StoryParams
         // 1.0.0-beta.25: sorteios do Tom, também no fim
         var lineAngleU = Unit();
         var lineSeed = rng.Next();
+        // 1.0.0-beta.29: hash novo, também no fim
+        var hashSeed = rng.Next();
         // 70% a 100% do nível escolhido.
         static double Level(double percent, double u) => percent / 100 * (0.7 + 0.3 * u);
 
-        var p = new StoryParams { Code = code.ToString(), Mirror = options.Mirror, Quality = q };
+        var p = new StoryParams
+        {
+            Code = code.ToString(), Mirror = options.Mirror,
+            Quality = options.Intensity == StoryIntensity.Off ? StoryAdjustments.FixedQuality : q,
+        };
+        if (options.CleanMetadata) p.HashSeed = hashSeed == 0 ? 1 : hashSeed;
 
         if (a.Geometry)
         {
@@ -1062,6 +1122,9 @@ public sealed record StoryParams
     /// <summary>Há alguma etapa que roda sobre os pixels já desenhados (serrilhado e linhas)?</summary>
     public bool NeedsRasterPass => JitterLevel > 0 || LineOpacity > 0;
 
+    /// <summary>1.0.0-beta.29: há algo a fazer nos pixels prontos (serrilhado, linhas ou a troca de pixels do hash novo)?</summary>
+    public bool NeedsPixelPass => NeedsRasterPass || HashSeed != 0;
+
     /// <summary>Algum efeito de textura (linhas, serrilhado, aberração ou ofuscação) está ligado nesta imagem?</summary>
     public bool HasTexture => NeedsRasterPass || AberrationDX != 0 || AberrationDY != 0 || BloomLevel > 0;
 
@@ -1131,6 +1194,7 @@ public sealed record StoryParams
             if (AberrationDX != 0 || AberrationDY != 0) parts.Add($"aberração RGB {AberrationDX},{AberrationDY}px");
             if (BloomLevel > 0) parts.Add($"ofuscação {F(BloomLevel * 100, "0")}%");
             if (Mirror) parts.Add("espelhado");
+            if (HashSeed != 0) parts.Add("hash novo");
             parts.Add($"q{Quality}{(Progressive ? " progressivo" : "")}{(Chroma444 ? " 4:4:4" : " 4:2:0")}");
             return string.Join(" · ", parts);
         }
