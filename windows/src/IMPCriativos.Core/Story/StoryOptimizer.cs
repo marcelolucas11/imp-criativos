@@ -12,7 +12,10 @@ namespace IMPCriativos.Core.Story;
 ///   → micro-recorte/rotação → micro-perspectiva → brilho/contraste/saturação → temperatura → nitidez ou suavização
 ///   → deslocamento de canal → granulação → riscos diagonais → vinheta → aberração cromática RGB → bloom/ofuscação
 ///   → micro-ruído → pixels novos em sRGB → serrilhado das bordas → linhas diagonais (pixel exato)
-///   → JPEG (libjpeg-turbo) ou PNG, sem metadados.
+///   → hash novo (troca invisível de pixels) → JPEG (libjpeg-turbo) ou PNG, sem metadados.
+///
+/// 1.0.0-beta.29: o hash novo e a limpeza dos metadados dependem da chave "Limpar hash e metadados" (ligada de fábrica).
+/// Desligada, não há troca de pixels e os metadados do original são copiados para a saída (StoryMetadata).
 ///
 /// Os metadados somem porque a imagem é redesenhada do zero num buffer novo: EXIF, IPTC, XMP, GPS, comentários
 /// e perfis de cor antigos não passam para o arquivo. Só entra um perfil sRGB limpo.
@@ -477,11 +480,13 @@ public static class StoryOptimizer
     }
 
     /// <summary>Etapas de textura que rodam nos pixels (beta.23): serrilhado das bordas e, por último, as linhas.</summary>
+    /// <remarks>beta.29: depois de tudo, a troca invisível de pixels do hash novo (chave "Limpar hash e metadados").</remarks>
     public static void ApplyTexture(byte[] rgbx, StoryParams p)
     {
-        if (!p.NeedsRasterPass) return;
+        if (!p.NeedsPixelPass) return;
         if (p.JitterLevel > 0) StoryTextureEffects.ApplyEdgeJitter(rgbx, Width, Height, p.JitterLevel, p.JitterSeed);
         if (p.LineOpacity > 0) StoryTextureEffects.ApplyLines(rgbx, Width, Height, p);
+        if (p.HashSeed != 0) StoryTextureEffects.ApplyHashNudge(rgbx, Width, Height, p.HashSeed);
     }
 
     private static byte[]? _icc;
@@ -603,6 +608,12 @@ public static class StoryOptimizer
         using var src = LoadSource(sourcePath) ?? throw Failure.Unreadable;
         var rgbx = Render(src, options, p);
         var data = options.Format == StoryOutputFormat.Jpg ? EncodeJpeg(rgbx, p) : EncodePng(rgbx);
+        // beta.29: com "Limpar hash e metadados" desligado, os metadados do original passam para a saída
+        if (!options.CleanMetadata)
+        {
+            try { data = StoryMetadata.Carry(File.ReadAllBytes(sourcePath), data); }
+            catch (IOException) { }
+        }
         Util.AtomicFile.WriteAllBytes(output, data);
         return data.Length;
     }

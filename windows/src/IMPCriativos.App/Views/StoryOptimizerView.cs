@@ -46,7 +46,7 @@ public sealed class StoryOptimizerView : Page
         _lastStructure = Structure(o);
         var root = new StackPanel { MaxWidth = 1120, HorizontalAlignment = HorizontalAlignment.Left };
         U.Add(root, U.Header("Otimizador em Lote (Stories 9:16)",
-            $"Até {StoryBatch.MaxItems} imagens por vez em 1080×1920, sem metadados e com variações sutis. Roda 100% no computador: sem internet, sem IA e sem custo."), 0);
+            $"Até {StoryBatch.MaxItems} imagens por vez em 1080×1920, com hash novo, sem metadados e com variações sutis (cada um com a sua chave). Roda 100% no computador: sem internet, sem IA e sem custo."), 0);
         U.Add(root, _files, 18);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -203,7 +203,7 @@ public sealed class StoryOptimizerView : Page
         return U.Labeled(title, U.H(8, s, label));
     }
 
-    private UIElement Toggle(string text, bool value, Action<StoryOptions, bool> set, Brush? hintColor = null, string? hint = null)
+    private CheckBox Toggle(string text, bool value, Action<StoryOptions, bool> set, Brush? hintColor = null, string? hint = null)
     {
         var c = U.Toggle(text, value, v => Edit(o => set(o, v)));
         if (hint == null) return c;
@@ -253,8 +253,16 @@ public sealed class StoryOptimizerView : Page
             U.Labeled("Intensidade", U.Segmented(StoryLabels.Intensities, o.Intensity, i => i.Label(), v => Edit(x => x.Intensity = v)), 120),
             U.Caption(o.Intensity.Hint(), o.Intensity == StoryIntensity.Aggressive ? Brand.Warning : null),
         };
-        if (o.Intensity == StoryIntensity.Custom) vars.AddRange(CustomControls(o));
-        else vars.Add(U.Caption(Describe(o.Adjustments, o.Format)));
+        if (o.Intensity != StoryIntensity.Off)
+        {
+            // beta.29: Zoom opcional (desligado de fábrica)
+            vars.Add(Toggle("Zoom (micro-recorte, rotação e perspectiva)", o.Zoom, (x, v) => x.Zoom = v, null, StoryLabels.ZoomHint));
+            if (o.Intensity == StoryIntensity.Custom) vars.AddRange(CustomControls(o));
+            else vars.Add(U.Caption(Describe(o.Adjustments, o.Format)));
+        }
+        // beta.29: limpar hash e metadados (ligado de fábrica)
+        vars.Add(Toggle("Limpar hash e metadados", o.CleanMetadata, (x, v) => x.CleanMetadata = v,
+            o.CleanMetadata ? null : Brand.Warning, o.CleanMetadata ? StoryLabels.CleanMetadataOnHint : StoryLabels.CleanMetadataOffHint));
         vars.Add(Toggle("Espelhar horizontalmente", o.Mirror, (x, v) => x.Mirror = v, Brand.Warning, "Usar apenas em imagens sem texto."));
         U.Add(s, U.Section("Variações sutis", vars.ToArray()), 14);
 
@@ -291,9 +299,7 @@ public sealed class StoryOptimizerView : Page
         var outRows = new List<UIElement?>
         {
             U.Labeled("Formato", U.Segmented(StoryLabels.Formats, o.Format, f => f.Label(), v => Edit(x => x.Format = v)), 120),
-            U.Caption(o.Format == StoryOutputFormat.Jpg
-                ? "JPEG pela libjpeg-turbo, qualidade sorteada entre 88 e 93, só com perfil sRGB (sem EXIF, XMP, IPTC nem comentários)."
-                : "PNG sem perda (arquivos bem maiores). Sem metadados, só com perfil sRGB."),
+            U.Caption(StoryOptions.FormatHint(o)),
             U.Labeled("Versões por imagem", U.H(8,
                 U.Btn("−", () => Edit(x => x.VersionsPerImage = Math.Max(StoryOptions.VersionsMin, x.Versions - 1)), enabled: o.Versions > StoryOptions.VersionsMin),
                 U.T($"{o.Versions}", bold: true),
@@ -373,14 +379,19 @@ public sealed class StoryOptimizerView : Page
     private IEnumerable<UIElement?> CustomControls(StoryOptions o)
     {
         var c = o.Custom;
-        yield return Toggle("Micro-recorte e micro-rotação", c.Geometry, (x, v) => x.Custom.Geometry = v);
-        if (c.Geometry)
+        if (!o.Zoom) yield return U.Caption(StoryLabels.ZoomOffCustomNote);
+        var geometry = Toggle("Micro-recorte e micro-rotação", c.Geometry, (x, v) => x.Custom.Geometry = v);
+        geometry.IsEnabled = o.Zoom;
+        yield return geometry;
+        if (o.Zoom && c.Geometry)
         {
             yield return SliderRow("Recorte máximo por borda", c.CropMaxPercent, StoryAdjustments.CropRange, 0.1, "até {0:0.0}%", (x, v) => x.Custom.CropMaxPercent = v);
             yield return SliderRow("Rotação máxima", c.RotationMaxDegrees, StoryAdjustments.RotationRange, 0.05, "±{0:0.00}°", (x, v) => x.Custom.RotationMaxDegrees = v);
         }
-        yield return Toggle("Micro-perspectiva (cantos)", c.Perspective, (x, v) => x.Custom.Perspective = v);
-        if (c.Perspective)
+        var perspective = Toggle("Micro-perspectiva (cantos)", c.Perspective, (x, v) => x.Custom.Perspective = v);
+        perspective.IsEnabled = o.Zoom;
+        yield return perspective;
+        if (o.Zoom && c.Perspective)
             yield return SliderRow("Deslocamento máximo dos cantos", c.PerspectiveMaxPercent, StoryAdjustments.PerspectiveRange, 0.1, "±{0:0.0}%", (x, v) => x.Custom.PerspectiveMaxPercent = v);
         yield return Toggle("Brilho, contraste e saturação", c.Photometric, (x, v) => x.Custom.Photometric = v);
         if (c.Photometric)
@@ -512,6 +523,7 @@ public sealed class StoryOptimizerView : Page
         if (a.Vignette) parts.Add(F("vinheta ±{0:0}%", a.VignetteMaxPercent));
         if (a.Detail) parts.Add("nitidez ou suavização");
         if (a.JpegVariation && format == StoryOutputFormat.Jpg) parts.Add("JPEG baseline/progressivo e 4:2:0/4:4:4");
+        if (parts.Count == 0) return "Nenhuma etapa ligada.";
         return "Sorteado por imagem: " + string.Join(" · ", parts).Replace(".", ",") + ".";
     }
 

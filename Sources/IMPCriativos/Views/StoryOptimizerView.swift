@@ -15,7 +15,7 @@ struct StoryOptimizerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 PageHeader(title: "Otimizador em Lote (Stories 9:16)",
-                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 1080×1920, sem metadados e com variações sutis. Roda 100% no Mac: sem internet, sem IA e sem custo.")
+                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 1080×1920, com hash novo, sem metadados e com variações sutis (cada um com a sua chave). Roda 100% no Mac: sem internet, sem IA e sem custo.")
 
                 filesCard
 
@@ -129,11 +129,28 @@ struct StoryOptimizerView: View {
                 Text(batch.options.intensity.hint)
                     .font(.caption)
                     .foregroundStyle(batch.options.intensity == .aggressive ? Brand.warning : .secondary)
-                if batch.options.intensity == .custom {
-                    customControls
-                } else {
-                    Text(Self.describe(adjustments, format: batch.options.format))
-                        .font(.caption).foregroundStyle(.secondary)
+                if batch.options.intensity != .off {
+                    // beta.29: Zoom opcional (desligado de fábrica)
+                    Toggle(isOn: $batch.options.zoom) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Zoom (micro-recorte, rotação e perspectiva)")
+                            Text(StoryIntensity.zoomHint).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if batch.options.intensity == .custom {
+                        customControls
+                    } else {
+                        Text(Self.describe(adjustments, format: batch.options.format))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                // beta.29: limpar hash e metadados (ligado de fábrica)
+                Toggle(isOn: $batch.options.cleanMetadata) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Limpar hash e metadados")
+                        Text(batch.options.cleanMetadata ? StoryIntensity.cleanMetadataOnHint : StoryIntensity.cleanMetadataOffHint)
+                            .font(.caption).foregroundStyle(batch.options.cleanMetadata ? Color.secondary : Brand.warning)
+                    }
                 }
                 Toggle(isOn: $batch.options.mirror) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -193,9 +210,7 @@ struct StoryOptimizerView: View {
                     ForEach(StoryOutputFormat.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text(batch.options.format == .jpg
-                     ? "JPEG pela libjpeg-turbo, qualidade sorteada entre 88 e 93, só com perfil sRGB (sem EXIF, XMP, IPTC nem comentários)."
-                     : "PNG sem perda (arquivos bem maiores). Sem metadados, só com perfil sRGB.")
+                Text(StoryOptions.formatHint(batch.options))
                     .font(.caption).foregroundStyle(.secondary)
                 Stepper(value: $batch.options.versionsPerImage, in: StoryOptions.versionsRange) {
                     LabeledContent("Versões por imagem") {
@@ -239,13 +254,18 @@ struct StoryOptimizerView: View {
 
     @ViewBuilder
     private var customControls: some View {
+        if !batch.options.zoom {
+            Text(StoryIntensity.zoomOffCustomNote).font(.caption).foregroundStyle(.secondary)
+        }
         Toggle("Micro-recorte e micro-rotação", isOn: $batch.options.custom.geometry)
-        if batch.options.custom.geometry {
+            .disabled(!batch.options.zoom)
+        if batch.options.zoom, batch.options.custom.geometry {
             slider("Recorte máximo por borda", $batch.options.custom.cropMaxPercent, StoryAdjustments.cropRange, step: 0.1, format: "até %.1f%%")
             slider("Rotação máxima", $batch.options.custom.rotationMaxDegrees, StoryAdjustments.rotationRange, step: 0.05, format: "±%.2f°")
         }
         Toggle("Micro-perspectiva (cantos)", isOn: $batch.options.custom.perspective)
-        if batch.options.custom.perspective {
+            .disabled(!batch.options.zoom)
+        if batch.options.zoom, batch.options.custom.perspective {
             slider("Deslocamento máximo dos cantos", $batch.options.custom.perspectiveMaxPercent, StoryAdjustments.perspectiveRange, step: 0.1, format: "±%.1f%%")
         }
         Toggle("Brilho, contraste e saturação", isOn: $batch.options.custom.photometric)
@@ -430,6 +450,7 @@ struct StoryOptimizerView: View {
         if a.vignette { parts.append(String(format: "vinheta ±%.0f%%", a.vignetteMaxPercent)) }
         if a.detail { parts.append("nitidez ou suavização") }
         if a.jpegVariation, format == .jpg { parts.append("JPEG baseline/progressivo e 4:2:0/4:4:4") }
+        if parts.isEmpty { return "Nenhuma etapa ligada." }
         return "Sorteado por imagem: " + parts.joined(separator: " · ").replacingOccurrences(of: ".", with: ",") + "."
     }
 

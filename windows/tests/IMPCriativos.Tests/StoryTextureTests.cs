@@ -1206,4 +1206,57 @@ public sealed class StoryTextureTests : IDisposable
         StoryOptimizer.Process(source, o, StoryParams.Sample(o, 32), c);
         Assert.NotEqual(File.ReadAllBytes(a), File.ReadAllBytes(c));
     }
+
+    // MARK: - beta.29: hash novo
+
+    /// <summary>Blocos sorteados pela semente 12345 (os mesmos valores estão no teste do Mac).</summary>
+    [Fact]
+    public void HashNudgeChangesTheExpectedBlocksByTwoLevels()
+    {
+        const int w = 1080, h = 1920;
+        var px = new byte[w * h * 4];
+        Array.Fill(px, (byte)128);
+        StoryTextureEffects.ApplyHashNudge(px, w, h, 12345);
+        var expected = new (int X, int Y, bool Up)[]
+        {
+            (16, 1872, true), (848, 48, false), (672, 1088, true), (400, 1232, false),
+            (256, 848, false), (160, 832, false), (944, 1840, true), (672, 752, true),
+        };
+        var changed = 0;
+        for (var i = 0; i < w * h; i++)
+        {
+            var o = i * 4;
+            if (px[o] != 128 || px[o + 1] != 128 || px[o + 2] != 128) changed++;
+            Assert.True(px[o] == px[o + 1] && px[o + 1] == px[o + 2]);
+        }
+        Assert.Equal(8 * 16 * 16, changed);
+        foreach (var (bx, by, up) in expected)
+        foreach (var (x, y) in new[] { (bx, by), (bx + 15, by + 15) })
+            Assert.Equal(up ? 130 : 126, px[(y * w + x) * 4]);
+        Assert.Equal(128, px[0]);
+    }
+
+    [Fact]
+    public void HashNudgeStaysInsideTheRangeAndIsDeterministic()
+    {
+        const int w = 64, h = 48;
+        var white = Enumerable.Repeat((byte)255, w * h * 4).ToArray();
+        var black = new byte[w * h * 4];
+        StoryTextureEffects.ApplyHashNudge(white, w, h, 9);
+        StoryTextureEffects.ApplyHashNudge(black, w, h, 9);
+        Assert.Contains((byte)253, white);
+        Assert.All(white, v => Assert.True(v >= 255 - 2 * 8));
+        Assert.Contains((byte)2, black);
+        Assert.All(black, v => Assert.True(v <= 2 * 8));
+        byte[] Fresh() => Enumerable.Repeat((byte)77, w * h * 4).ToArray();
+        byte[] a = Fresh(), b = Fresh(), c = Fresh(), d = Fresh();
+        StoryTextureEffects.ApplyHashNudge(a, w, h, 5);
+        StoryTextureEffects.ApplyHashNudge(b, w, h, 5);
+        StoryTextureEffects.ApplyHashNudge(c, w, h, 6);
+        StoryTextureEffects.ApplyHashNudge(d, w, h, 0);
+        Assert.Equal(a, b);
+        Assert.NotEqual(a, c);
+        Assert.Equal(Fresh(), d);
+    }
 }
+

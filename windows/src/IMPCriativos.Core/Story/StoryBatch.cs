@@ -341,7 +341,8 @@ public sealed class StoryBatch
         AppLog.Info(LogCategory.Exportacao, $"Otimizador em Lote: {total} imagem(ns) × {versions} versão(ões) → {Path.GetFileName(dest)}",
             details: $"Enquadramento: {opts.Fit.Label()} · Intensidade: {opts.Intensity.Label()} · Linhas: " +
                      (opts.LinesEnabled ? $"{opts.LineStyle.Label()}, {opts.LineDirection.Label().ToLower(new CultureInfo("pt-BR"))}" : "não") +
-                     $" · Texturas: {opts.TexturePreset.Label()} · Formato: {opts.Format.Label()}{(opts.Mirror ? " · espelhado" : "")}");
+                     $" · Texturas: {opts.TexturePreset.Label()} · Formato: {opts.Format.Label()}{(opts.Mirror ? " · espelhado" : "")}" +
+                     $"{(opts.Intensity != StoryIntensity.Off && opts.Zoom ? " · zoom" : "")} · {(opts.CleanMetadata ? "hash novo, sem metadados" : "metadados mantidos")}");
         Notify();
 
         var cts = new CancellationTokenSource();

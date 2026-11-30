@@ -521,4 +521,47 @@ public static class StoryTextureEffects
             }
         }
     }
+
+    // MARK: - Hash novo (beta.29)
+
+    /// <summary>Quantos blocos mudam e o tamanho de cada um (alinhado aos blocos 16×16 do JPEG 4:2:0).</summary>
+    public const int HashBlocks = 8;
+    public const int HashBlockSize = 16;
+    /// <summary>
+    /// Quanto cada canal anda no bloco (em níveis de 0–255). ±2 num quadrado de 16 px é invisível, mas muda o
+    /// coeficiente DC do JPEG mesmo com qualidade 93, então o arquivo sai com bytes (e hash) diferentes.
+    /// </summary>
+    public const int HashDelta = 2;
+
+    /// <summary>
+    /// Troca invisível de pixels para o arquivo ter um hash novo (MD5/SHA), diferente do original e de outra versão.
+    /// Sorteia <see cref="HashBlocks"/> blocos de 16×16 (posição e sentido) a partir de <paramref name="seed"/> e soma ou tira
+    /// <see cref="HashDelta"/> nos três canais de cada pixel do bloco (sem passar de 0 nem de 255: perto da ponta, anda para o
+    /// outro lado). A mesma semente dá sempre os mesmos blocos, no Mac e no Windows.
+    /// </summary>
+    public static void ApplyHashNudge(byte[] px, int w, int h, ulong seed)
+    {
+        if (seed == 0 || w <= 0 || h <= 0 || px.Length < w * h * 4) return;
+        var rng = new SeededRandom(seed);
+        const int b = HashBlockSize, d = HashDelta;
+        var cols = (ulong)Math.Max(1, w / b);
+        var rows = (ulong)Math.Max(1, h / b);
+        for (var n = 0; n < HashBlocks; n++)
+        {
+            var bx = (int)(rng.Next() % cols) * b;
+            var by = (int)(rng.Next() % rows) * b;
+            var up = (rng.Next() & 1) == 1;
+            for (var y = by; y < Math.Min(by + b, h); y++)
+            for (var x = bx; x < Math.Min(bx + b, w); x++)
+            {
+                var o = (y * w + x) * 4;
+                for (var c = 0; c < 3; c++)
+                {
+                    int v = px[o + c];
+                    px[o + c] = (byte)(up ? (v <= 255 - d ? v + d : v - d) : (v >= d ? v - d : v + d));
+                }
+            }
+        }
+    }
 }
+

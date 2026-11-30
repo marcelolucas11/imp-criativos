@@ -2,11 +2,120 @@ import XCTest
 
 /// Otimizador em Lote (1.0.0-beta.21): sorteio dos parâmetros, presets, nomes e cor dominante.
 final class StoryOptimizerParamsTests: XCTestCase {
-    private func options(_ intensity: StoryIntensity, format: StoryOutputFormat = .jpg) -> StoryOptions {
+    /// beta.29: os testes de faixa usam o Zoom ligado (o padrão de fábrica é desligado; ver os testes do Zoom abaixo).
+    private func options(_ intensity: StoryIntensity, format: StoryOutputFormat = .jpg, zoom: Bool = true) -> StoryOptions {
         var o = StoryOptions()
         o.intensity = intensity
         o.format = format
+        o.zoom = zoom
         return o
+    }
+
+    // MARK: - beta.29: Desligado, Zoom e hash novo
+
+    func testFactoryDefaultsForZoomAndCleaning() {
+        let o = StoryOptions()
+        XCTAssertFalse(o.zoom, "Zoom desligado de fábrica")
+        XCTAssertTrue(o.cleanMetadata, "limpar hash e metadados ligado de fábrica")
+        XCTAssertEqual(StoryIntensity.allCases.first, .off, "Desligado é o primeiro botão")
+    }
+
+    /// Sem o Zoom, nenhuma intensidade amplia a imagem: nada de recorte, rotação nem perspectiva.
+    func testZoomOffNeverEnlarges() {
+        for intensity in StoryIntensity.allCases {
+            var o = options(intensity, zoom: false)
+            o.custom = .aggressive
+            let a = o.adjustments
+            XCTAssertFalse(a.geometry, "\(intensity)")
+            XCTAssertFalse(a.perspective, "\(intensity)")
+            for seed: UInt64 in 0..<300 {
+                let p = StoryParams.sample(o, seed: seed &* 2_654_435_761)
+                XCTAssertEqual(p.cropFraction, 0)
+                XCTAssertEqual(p.cropShiftX, 0)
+                XCTAssertEqual(p.cropShiftY, 0)
+                XCTAssertEqual(p.rotationDegrees, 0)
+                XCTAssertTrue(p.perspective.isEmpty)
+                XCTAssertEqual(p.perspectiveMax, 0)
+            }
+        }
+    }
+
+    /// Ligar o Zoom só acrescenta recorte, rotação e perspectiva: o resto do sorteio fica igual.
+    func testZoomOnKeepsTheRestOfTheDraw() {
+        for intensity in [StoryIntensity.light, .moderate, .normal, .aggressive] {
+            for seed: UInt64 in [1, 7, 42, 99_999] {
+                let off = StoryParams.sample(options(intensity, zoom: false), seed: seed)
+                let on = StoryParams.sample(options(intensity, zoom: true), seed: seed)
+                XCTAssertGreaterThan(on.cropFraction, 0)
+                XCTAssertEqual(off.code, on.code)
+                XCTAssertEqual(off.brightness, on.brightness)
+                XCTAssertEqual(off.noiseAmplitude, on.noiseAmplitude)
+                XCTAssertEqual(off.quality, on.quality)
+                XCTAssertEqual(off.hashSeed, on.hashSeed)
+                var stripped = on
+                stripped.cropFraction = 0; stripped.cropShiftX = 0; stripped.cropShiftY = 0; stripped.rotationDegrees = 0
+                stripped.perspective = []; stripped.perspectiveMax = 0
+                XCTAssertEqual(stripped, off)
+            }
+        }
+    }
+
+    /// Variações desligadas: nenhum ajuste, JPEG com qualidade fixa 92, baseline 4:2:0.
+    func testIntensityOffIsNeutral() {
+        for zoom in [false, true] {
+            let o = options(.off, zoom: zoom)
+            var codes = Set<String>()
+            for seed: UInt64 in 0..<300 {
+                let p = StoryParams.sample(o, seed: seed)
+                var neutral = StoryParams()
+                neutral.code = p.code
+                neutral.quality = StoryAdjustments.fixedQuality
+                neutral.hashSeed = p.hashSeed
+                XCTAssertEqual(p, neutral)
+                XCTAssertEqual(p.quality, 92)
+                XCTAssertNotEqual(p.hashSeed, 0, "o hash novo continua valendo com as variações desligadas")
+                codes.insert(p.code)
+            }
+            XCTAssertGreaterThan(codes.count, 295)
+        }
+    }
+
+    func testCleanMetadataGivesEachFileItsOwnHashSeed() {
+        var o = options(.light)
+        var seeds = Set<UInt64>()
+        for base: UInt64 in [1, 2, 3] {
+            for v in 1...5 {
+                let p = StoryParams.sample(o, seed: StoryVersions.seed(base, version: v))
+                XCTAssertNotEqual(p.hashSeed, 0)
+                XCTAssertTrue(p.needsPixelPass)
+                XCTAssertTrue(p.summary.contains("hash novo"))
+                seeds.insert(p.hashSeed)
+            }
+        }
+        XCTAssertEqual(seeds.count, 15, "cada arquivo e cada versão com a própria troca de pixels")
+        let on = StoryParams.sample(o, seed: 5)
+        o.cleanMetadata = false
+        let off = StoryParams.sample(o, seed: 5)
+        XCTAssertEqual(off.hashSeed, 0)
+        XCTAssertFalse(off.summary.contains("hash novo"))
+        var same = on
+        same.hashSeed = 0
+        XCTAssertEqual(same, off, "a chave só mexe no hash novo")
+    }
+
+    func testZoomAndCleaningAreSavedAndOldFilesGetDefaults() throws {
+        let old = try JSONDecoder().decode(StoryOptions.self, from: Data(#"{"intensity":"aggressive","mirror":true}"#.utf8))
+        XCTAssertFalse(old.zoom, "salvo antes da beta.29: sem zoom")
+        XCTAssertTrue(old.cleanMetadata)
+        var o = StoryOptions()
+        o.intensity = .off
+        o.zoom = true
+        o.cleanMetadata = false
+        let back = try JSONDecoder().decode(StoryOptions.self, from: JSONEncoder().encode(o))
+        XCTAssertEqual(back.intensity, .off)
+        XCTAssertTrue(back.zoom)
+        XCTAssertFalse(back.cleanMetadata)
+        XCTAssertEqual(back, o)
     }
 
     func testSameSeedGivesSameParams() {

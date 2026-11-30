@@ -52,6 +52,8 @@ targets:
       - path: Sources/IMPCriativos/Pipeline/StoryTextureEffects.swift
       # 1.0.0-beta.21: motor do Otimizador em Lote, testado de verdade com imagens fabricadas
       - path: Sources/IMPCriativos/Pipeline/StoryOptimizer.swift
+      # 1.0.0-beta.29: cópia dos metadados do original (chave "Limpar hash e metadados" desligada)
+      - path: Sources/IMPCriativos/Pipeline/StoryMetadata.swift
       - path: Sources/IMPCriativos/Pipeline/ImageTools.swift
     settings:
       base:

@@ -63,6 +63,7 @@ windows/
 | `Pipeline/StoryOptimizerParams.swift` | `Core/Story/StoryOptimizerParams.cs` | SplitMix64 e ordem dos sorteios idênticos |
 | `Pipeline/StoryTextureEffects.swift` | `Core/Story/StoryTextureEffects.cs` | C# puro sobre RGBX |
 | `Pipeline/StoryOptimizer.swift` | `Core/Story/StoryOptimizer.cs` | Core Image → SkiaSharp; JPEG pela libjpeg-turbo (P/Invoke) |
+| `Pipeline/StoryMetadata.swift` | `Core/Story/StoryMetadata.cs` | beta.29: cópia dos metadados do original, byte a byte (igual nos dois lados) |
 | `Pipeline/StoryBatch.swift` | `Core/Story/StoryBatch.cs` | ZIP com `System.IO.Compression` |
 | `Updater/Updater.swift` | `Core/Updater/Updater.cs` (namespace `Updates`) | instalador `.exe` + `.exe.sha256`, ignora `mac` e `windows` |
 | `System/SystemServices.swift` | `App/Services/WindowsServices.cs` | OCR, WIC, Run do HKCU, toast, seletores, instância única |
@@ -126,6 +127,7 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 
 ### Fase 4 — Otimizador em Lote
 - [x] `StoryOptimizerParams` (SplitMix64, sorteio, presets, migrações da beta.26, nomes, versões, cor dominante)
+- [x] beta.29: Variações Desligado (`StoryIntensity.Off`), chave Zoom (`Zoom`, desligada de fábrica), chave Limpar hash e metadados (`CleanMetadata`, `HashSeed`, `ApplyHashNudge`, `StoryMetadata`) nos dois lados, com os mesmos testes
 - [x] beta.28: estilo Listras suaves (`StoryLineStyle.Stripe`, `ApplyStripeLines`, `BlurredLuma`, `CustomStripeLines`, `SelectLineStyle`) nos dois lados, com os mesmos testes
 - [x] Paridade do sorteio com o Mac (fixture)
 - [x] `StoryTextureEffects` (linhas Tom e Gravura, serrilhado)

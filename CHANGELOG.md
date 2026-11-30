@@ -1,5 +1,31 @@
 # Histórico de versões
 
+## [1.0.0-beta.29] — 2026-11-30
+
+**Otimizador em Lote: Variações desligadas, Zoom opcional e Limpar hash e metadados**
+
+Mac e Windows. Três chaves novas na seção "Variações sutis".
+
+- **Desligado** (novo primeiro botão da Intensidade): nenhuma variação. A imagem só é enquadrada em 9:16 e gravada em JPEG com qualidade fixa 92 (baseline, 4:2:0). As linhas e as texturas continuam valendo, cada uma com a sua chave.
+- **Zoom (micro-recorte, rotação e perspectiva)**, **desligado de fábrica**:
+  - Desligado: nenhuma intensidade amplia, corta, gira ou inclina a imagem além do enquadramento 9:16. Os outros ajustes (cor, ruído, granulação etc.) continuam iguais.
+  - Ligado: volta o micro-recorte, a micro-rotação e a micro-perspectiva do nível escolhido. No Personalizado, as chaves e os sliders dessas etapas só ficam ativos com o Zoom ligado.
+  - Opções salvas antes desta versão abrem com o Zoom desligado.
+- **Limpar hash e metadados**, **ligado de fábrica**:
+  - Ligado: sai sem EXIF, GPS, XMP, IPTC, datas nem comentários (só o perfil sRGB), como antes. Agora também troca de forma invisível 8 blocos de 16×16 px (±2 níveis, sorteados por imagem e por versão). Assim cada arquivo tem um hash (MD5/SHA) novo, diferente do original e das outras versões, mesmo com as variações desligadas.
+  - Desligado: copia os metadados do arquivo original para a saída (EXIF, XMP, IPTC e comentários), com a orientação acertada, e não troca nenhum pixel. O IPTC só passa de JPEG para JPEG, e os textos de um PNG só para PNG.
+- O resumo de cada arquivo mostra "hash novo", e o Histórico registra o zoom e a limpeza.
+- **Sorteio:** um sorteio novo (a semente do hash), no fim da sequência. Os valores das sementes antigas não mudam; só o recorte, a rotação e a perspectiva somem enquanto o Zoom estiver desligado.
+- **Testes novos (Mac e Windows):**
+  - Zoom desligado em todas as intensidades;
+  - Zoom ligado sem mudar o resto do sorteio;
+  - Desligado neutro;
+  - hash por arquivo e por versão;
+  - blocos da troca de pixels iguais nos dois sistemas;
+  - arquivos com bytes diferentes e diferença média invisível;
+  - cópia de EXIF, XMP, IPTC e textos entre JPEG e PNG, com a orientação acertada;
+  - leitura de opções antigas.
+
 ## [1.0.0-beta.28] — 2026-11-30
 
 **Otimizador em Lote: terceiro estilo de linhas, Listras suaves (neutras)**

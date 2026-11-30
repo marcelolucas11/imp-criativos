@@ -7,8 +7,126 @@ namespace IMPCriativos.Tests;
 /// <summary>Otimizador em Lote (1.0.0-beta.21): sorteio, presets, nomes e cor dominante. Porte de StoryOptimizerParamsTests.swift.</summary>
 public class StoryOptimizerParamsTests
 {
-    private static StoryOptions Options(StoryIntensity intensity, StoryOutputFormat format = StoryOutputFormat.Jpg) =>
-        new() { Intensity = intensity, Format = format };
+    /// <summary>beta.29: os testes de faixa usam o Zoom ligado (o padrão de fábrica é desligado; ver os testes do Zoom abaixo).</summary>
+    private static StoryOptions Options(StoryIntensity intensity, StoryOutputFormat format = StoryOutputFormat.Jpg, bool zoom = true) =>
+        new() { Intensity = intensity, Format = format, Zoom = zoom };
+
+    // MARK: - beta.29: Desligado, Zoom e hash novo
+
+    [Fact]
+    public void FactoryDefaultsForZoomAndCleaning()
+    {
+        var o = new StoryOptions();
+        Assert.False(o.Zoom);
+        Assert.True(o.CleanMetadata);
+        Assert.Equal(StoryIntensity.Off, StoryLabels.Intensities[0]);
+        Assert.Equal(StoryIntensity.Light, o.Intensity);
+    }
+
+    [Fact]
+    public void ZoomOffNeverEnlarges()
+    {
+        foreach (var intensity in StoryLabels.Intensities)
+        {
+            var o = Options(intensity, zoom: false);
+            o.Custom = StoryAdjustments.Aggressive;
+            var a = o.Adjustments;
+            Assert.False(a.Geometry);
+            Assert.False(a.Perspective);
+            for (ulong s = 0; s < 300; s++)
+            {
+                var p = StoryParams.Sample(o, unchecked(s * 2_654_435_761));
+                Assert.Equal(0, p.CropFraction);
+                Assert.Equal(0, p.CropShiftX);
+                Assert.Equal(0, p.CropShiftY);
+                Assert.Equal(0, p.RotationDegrees);
+                Assert.Empty(p.Perspective);
+                Assert.Equal(0, p.PerspectiveMax);
+            }
+        }
+    }
+
+    [Fact]
+    public void ZoomOnKeepsTheRestOfTheDraw()
+    {
+        foreach (var intensity in new[] { StoryIntensity.Light, StoryIntensity.Moderate, StoryIntensity.Normal, StoryIntensity.Aggressive })
+        foreach (var seed in new ulong[] { 1, 7, 42, 99_999 })
+        {
+            var off = StoryParams.Sample(Options(intensity, zoom: false), seed);
+            var on = StoryParams.Sample(Options(intensity, zoom: true), seed);
+            Assert.True(on.CropFraction > 0);
+            Assert.Equal(off.Code, on.Code);
+            Assert.Equal(off.Brightness, on.Brightness);
+            Assert.Equal(off.NoiseAmplitude, on.NoiseAmplitude);
+            Assert.Equal(off.Quality, on.Quality);
+            Assert.Equal(off.HashSeed, on.HashSeed);
+            var stripped = on with
+            {
+                CropFraction = 0, CropShiftX = 0, CropShiftY = 0, RotationDegrees = 0, Perspective = Array.Empty<double>(), PerspectiveMax = 0,
+            };
+            Assert.Equal(off, stripped);
+        }
+    }
+
+    [Fact]
+    public void IntensityOffIsNeutral()
+    {
+        foreach (var zoom in new[] { false, true })
+        {
+            var o = Options(StoryIntensity.Off, zoom: zoom);
+            var codes = new HashSet<string>();
+            for (ulong s = 0; s < 300; s++)
+            {
+                var p = StoryParams.Sample(o, s);
+                var neutral = new StoryParams { Code = p.Code, Quality = StoryAdjustments.FixedQuality, HashSeed = p.HashSeed };
+                Assert.Equal(neutral, p);
+                Assert.Equal(92, p.Quality);
+                Assert.NotEqual(0UL, p.HashSeed);
+                codes.Add(p.Code);
+            }
+            Assert.True(codes.Count > 295);
+        }
+    }
+
+    [Fact]
+    public void CleanMetadataGivesEachFileItsOwnHashSeed()
+    {
+        var o = Options(StoryIntensity.Light);
+        var seeds = new HashSet<ulong>();
+        foreach (var b in new ulong[] { 1, 2, 3 })
+        for (var v = 1; v <= 5; v++)
+        {
+            var p = StoryParams.Sample(o, StoryVersions.Seed(b, v));
+            Assert.NotEqual(0UL, p.HashSeed);
+            Assert.True(p.NeedsPixelPass);
+            Assert.Contains("hash novo", p.Summary);
+            seeds.Add(p.HashSeed);
+        }
+        Assert.Equal(15, seeds.Count);
+        var on = StoryParams.Sample(o, 5);
+        o.CleanMetadata = false;
+        var off = StoryParams.Sample(o, 5);
+        Assert.Equal(0UL, off.HashSeed);
+        Assert.DoesNotContain("hash novo", off.Summary);
+        Assert.Equal(off, on with { HashSeed = 0 });
+    }
+
+    [Fact]
+    public void ZoomAndCleaningAreSavedAndOldFilesGetDefaults()
+    {
+        var old = Json.Deserialize<StoryOptions>("""{"intensity":"aggressive","mirror":true}""")!;
+        Assert.False(old.Zoom);
+        Assert.True(old.CleanMetadata);
+        Assert.Equal(StoryIntensity.Aggressive, old.Intensity);
+        var o = new StoryOptions { Intensity = StoryIntensity.Off, Zoom = true, CleanMetadata = false };
+        var json = Json.Serialize(o);
+        Assert.Contains("\"intensity\":\"off\"", json.Replace(" ", ""));
+        var back = Json.Deserialize<StoryOptions>(json)!;
+        Assert.Equal(StoryIntensity.Off, back.Intensity);
+        Assert.True(back.Zoom);
+        Assert.False(back.CleanMetadata);
+        Assert.Equal(o, back);
+    }
 
     private static bool In(double v, double lo, double hi) => v >= lo && v <= hi;
 

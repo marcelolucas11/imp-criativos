@@ -52,7 +52,13 @@ var cases: [(String, StoryOptions)] = []
 for i in StoryIntensity.allCases {
     var o = StoryOptions(); o.intensity = i
     cases.append(("int-\(i.rawValue)", o))
+    // 1.0.0-beta.29: com o Zoom ligado
+    var z = StoryOptions(); z.intensity = i; z.zoom = true
+    cases.append(("zoom-\(i.rawValue)", z))
 }
+// 1.0.0-beta.29: sem a limpeza de hash e metadados
+var keep = StoryOptions(); keep.intensity = .normal; keep.zoom = true; keep.cleanMetadata = false
+cases.append(("limpeza-off", keep))
 for preset in StoryTexturePreset.allCases {
     for style in StoryLineStyle.allCases {
         var o = StoryOptions(); o.intensity = .normal
@@ -76,7 +82,7 @@ for (name, o) in cases {
                 d(p.vignette), d(p.lineOpacity), "\(p.lineSpacing)", "\(p.lineThickness)", p.lineDirection.rawValue, p.lineBlend.rawValue,
                 "\(p.linePhase)", "\(p.linePhase2)", p.lineStyle.rawValue, d(p.lineAngle), d(p.lineIrregularity), "\(p.lineSeed)",
                 d(p.jitterLevel), "\(p.jitterSeed)", "\(p.aberrationDX)", "\(p.aberrationDY)", d(p.bloomLevel), d(p.blurAngle),
-                "\(p.quality)", "\(p.progressive)", "\(p.chroma444)", p.code,
+                "\(p.quality)", "\(p.progressive)", "\(p.chroma444)", p.code, "\(p.hashSeed)",
             ]
             put("params.\(name).\(seed).v\(v)", fields.joined(separator: ";"))
             put("summary.\(name).\(seed).v\(v)", p.summary)
