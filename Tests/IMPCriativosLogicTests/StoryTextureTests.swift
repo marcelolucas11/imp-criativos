@@ -696,23 +696,32 @@ final class StoryTextureTests: XCTestCase {
     }
 
     private func luma(_ px: [UInt8], _ i: Int) -> Double {
-        (0.299 * Double(px[i * 4]) + 0.587 * Double(px[i * 4 + 1]) + 0.114 * Double(px[i * 4 + 2])) / 255
+        let r: Double = 0.299 * Double(px[i * 4])
+        let g: Double = 0.587 * Double(px[i * 4 + 1])
+        let b: Double = 0.114 * Double(px[i * 4 + 2])
+        return (r + g + b) / 255
     }
 
     /// Força da onda de período `period` a `angle` graus (convenção `/`: n = x·sen + y·cos) no canal verde, sem as bordas.
     private func waveStrength(_ px: [UInt8], _ W: Int, _ H: Int, period: Double, angle: Double, slash: Bool = true) -> Double {
-        let t = angle * Double.pi / 180, sn = sin(t), cs = cos(t)
-        var re = 0.0, im = 0.0, mean = 0.0, n = 0.0
+        let t: Double = angle * Double.pi / 180
+        let sn: Double = sin(t)
+        let cs: Double = slash ? cos(t) : -cos(t)
+        let k: Double = 2 * Double.pi / period
+        var re: Double = 0, im: Double = 0, mean: Double = 0, n: Double = 0
         for y in 8..<(H - 8) { for x in 8..<(W - 8) { mean += Double(px[(y * W + x) * 4 + 1]); n += 1 } }
         mean /= n
         for y in 8..<(H - 8) {
             for x in 8..<(W - 8) {
-                let v = Double(px[(y * W + x) * 4 + 1]) - mean
-                let a = 2 * Double.pi * (Double(x) * sn + (slash ? 1 : -1) * Double(y) * cs) / period
-                re += v * cos(a); im += v * sin(a)
+                let v: Double = Double(px[(y * W + x) * 4 + 1]) - mean
+                let pos: Double = Double(x) * sn + Double(y) * cs
+                let a: Double = k * pos
+                re += v * cos(a)
+                im += v * sin(a)
             }
         }
-        return (re * re + im * im).squareRoot() / n
+        let mag: Double = (re * re + im * im).squareRoot()
+        return mag / n
     }
 
     func testStripeLinesMatchTheReferenceStrengthOnMidGray() {

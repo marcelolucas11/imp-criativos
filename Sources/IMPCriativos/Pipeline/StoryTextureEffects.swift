@@ -293,20 +293,30 @@ enum StoryTextureEffects {
     static let stripeWaveSteps = 1024
 
     /// Uma volta da onda senoidal: faixa clara (positivo) e escura (negativo) com a mesma largura, sem borda dura.
-    static let stripeWave: [Double] = (0..<stripeWaveSteps).map { Foundation.sin(2 * Double.pi * Double($0) / Double(stripeWaveSteps)) }
+    static let stripeWave: [Double] = (0..<stripeWaveSteps).map { (i: Int) -> Double in
+        let a: Double = 2 * Double.pi * Double(i) / Double(stripeWaveSteps)
+        return Foundation.sin(a)
+    }
+
+    @inline(__always)
+    private static func unitClamp(_ v: Double) -> Double { min(max(v, 0), 1) }
 
     /// Quanto da faixa CLARA entra conforme a luminância (0–255, já suavizada): nada no preto, cheio dos meios-tons até as
     /// luzes e 40% perto do branco (lá o canal já está no teto, então o branco puro não muda).
-    static let stripeLightWeight: [Double] = (0..<256).map { v in
-        let l = Double(v) / 255
-        return min(max(l / 0.45, 0), 1) * max(0.4, min(max((1 - l) / 0.20, 0), 1))
+    static let stripeLightWeight: [Double] = (0..<256).map { (v: Int) -> Double in
+        let l: Double = Double(v) / 255
+        let rise: Double = unitClamp(l / 0.45)
+        let top: Double = max(0.4, unitClamp((1 - l) / 0.20))
+        return rise * top
     }
 
     /// Quanto da faixa ESCURA entra conforme a luminância: nada no preto puro (não tem o que escurecer), cheio nos
     /// meios-tons e sumindo nas luzes (o texto branco fica limpo).
-    static let stripeDarkWeight: [Double] = (0..<256).map { v in
-        let l = Double(v) / 255
-        return min(max((1 - l) / 0.30, 0), 1) * min(max(l / 0.08, 0), 1)
+    static let stripeDarkWeight: [Double] = (0..<256).map { (v: Int) -> Double in
+        let l: Double = Double(v) / 255
+        let fall: Double = unitClamp((1 - l) / 0.30)
+        let floor0: Double = unitClamp(l / 0.08)
+        return fall * floor0
     }
 
     /// Luminância (0–255) suavizada por uma caixa de `radius` px nas duas direções. Serve só para o peso das listras
@@ -315,42 +325,57 @@ enum StoryTextureEffects {
         let n = W * H
         guard W > 0, H > 0, px.count >= n * 4 else { return [UInt8](repeating: 0, count: max(n, 0)) }
         var lum = [Int32](repeating: 0, count: n)
-        px.withUnsafeBufferPointer { p in
-            lum.withUnsafeMutableBufferPointer { l in
+        px.withUnsafeBufferPointer { (p: UnsafeBufferPointer<UInt8>) -> Void in
+            lum.withUnsafeMutableBufferPointer { (l: inout UnsafeMutableBufferPointer<Int32>) -> Void in
                 for i in 0..<n {
-                    let o = i * 4
-                    l[i] = Int32((77 * Int(p[o]) + 150 * Int(p[o + 1]) + 29 * Int(p[o + 2])) >> 8)
+                    let o: Int = i * 4
+                    let r0: Int = 77 * Int(p[o])
+                    let g0: Int = 150 * Int(p[o + 1])
+                    let b0: Int = 29 * Int(p[o + 2])
+                    l[i] = Int32((r0 + g0 + b0) >> 8)
                 }
             }
         }
-        guard r > 0 else { return lum.map { UInt8(truncatingIfNeeded: $0) } }
-        let win = Int32(2 * r + 1)
+        guard r > 0 else { return lum.map { (v: Int32) -> UInt8 in UInt8(truncatingIfNeeded: v) } }
+        let win: Int32 = Int32(2 * r + 1)
         var tmp = [Int32](repeating: 0, count: n)
         var out = [UInt8](repeating: 0, count: n)
-        lum.withUnsafeBufferPointer { l in
-            tmp.withUnsafeMutableBufferPointer { t in
+        lum.withUnsafeBufferPointer { (l: UnsafeBufferPointer<Int32>) -> Void in
+            tmp.withUnsafeMutableBufferPointer { (t: inout UnsafeMutableBufferPointer<Int32>) -> Void in
                 // horizontal: soma corrida, repetindo o pixel da borda
                 for y in 0..<H {
-                    let row = y * W
+                    let row: Int = y * W
                     var sum: Int32 = 0
-                    for k in -r...r { sum += l[row + min(max(k, 0), W - 1)] }
+                    for k in -r...r {
+                        let xk: Int = min(max(k, 0), W - 1)
+                        sum += l[row + xk]
+                    }
                     for x in 0..<W {
                         t[row + x] = sum
-                        sum += l[row + min(x + r + 1, W - 1)] - l[row + max(x - r, 0)]
+                        let xin: Int = min(x + r + 1, W - 1)
+                        let xout: Int = max(x - r, 0)
+                        sum += l[row + xin] - l[row + xout]
                     }
                 }
             }
         }
-        tmp.withUnsafeBufferPointer { t in
-            out.withUnsafeMutableBufferPointer { o in
+        let area: Int32 = win * win
+        let half: Int32 = area / 2
+        tmp.withUnsafeBufferPointer { (t: UnsafeBufferPointer<Int32>) -> Void in
+            out.withUnsafeMutableBufferPointer { (o: inout UnsafeMutableBufferPointer<UInt8>) -> Void in
                 // vertical, e divide pela área da caixa
-                let area = win * win
                 for x in 0..<W {
                     var sum: Int32 = 0
-                    for k in -r...r { sum += t[min(max(k, 0), H - 1) * W + x] }
+                    for k in -r...r {
+                        let yk: Int = min(max(k, 0), H - 1)
+                        sum += t[yk * W + x]
+                    }
                     for y in 0..<H {
-                        o[y * W + x] = UInt8(truncatingIfNeeded: min(255, (sum + area / 2) / area))
-                        sum += t[min(y + r + 1, H - 1) * W + x] - t[max(y - r, 0) * W + x]
+                        let avg: Int32 = (sum + half) / area
+                        o[y * W + x] = UInt8(truncatingIfNeeded: min(Int32(255), avg))
+                        let yin: Int = min(y + r + 1, H - 1)
+                        let yout: Int = max(y - r, 0)
+                        sum += t[yin * W + x] - t[yout * W + x]
                     }
                 }
             }
