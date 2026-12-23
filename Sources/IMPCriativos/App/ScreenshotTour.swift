@@ -62,6 +62,10 @@ enum ScreenshotTour {
         model.selection = .logs
         await pause(5)
         await shot(window, "09-historico", folder)
+        tree(window)
+        window.setFrame(NSRect(x: 0, y: 0, width: 1300, height: 700), display: true)
+        await shot(window, "09-historico-b", folder)
+        tree(window)
         for tab in SettingsTab.allCases {
             model.openSettings(tab)
             await shot(window, "10-config-\(tab.rawValue)", folder)
@@ -78,6 +82,16 @@ enum ScreenshotTour {
         await shot(prompts, "11-prompts", folder)
         print("TOUR pronto")
         exit(0)
+    }
+
+    private static func tree(_ window: NSWindow) {
+        print("TOUR janela \(window.frame) tela \(NSScreen.main?.frame ?? .zero)")
+        func walk(_ v: NSView, _ d: Int) {
+            if d > 9 { return }
+            print("TOUR " + String(repeating: "  ", count: d) + "\(type(of: v)) \(v.frame)\(v.isHidden ? " escondida" : "")".prefix(170))
+            v.subviews.forEach { walk($0, d + 1) }
+        }
+        window.contentView.map { walk($0, 0) }
     }
 
     private static func pause(_ seconds: Double) async {

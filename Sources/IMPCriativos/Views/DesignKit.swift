@@ -336,7 +336,7 @@ extension FormSection where Header == Text, Footer == EmptyView {
 struct RowToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .center, spacing: 16) {
-            configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+            configuration.label.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             Toggle(isOn: configuration.$isOn) { configuration.label }
                 .toggleStyle(.switch)
                 .labelsHidden()
