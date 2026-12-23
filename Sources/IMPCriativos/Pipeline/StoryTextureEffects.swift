@@ -79,6 +79,22 @@ enum StoryTextureEffects {
         let useBack = p.lineDirection != .slash
         let useFwd = p.lineDirection != .backslash
         let cross = useBack && useFwd
+        let irr: Double = p.lineIrregularity.isFinite ? min(max(p.lineIrregularity, 0), 1) : 0
+        if irr > 0 {
+            let luts = inkLevelLUTs(blend: p.lineBlend, opacity: p.lineOpacity, cross: cross)
+            let seedFwd: UInt64 = cross ? (p.lineSeed ^ 0x9E37_79B9_7F4A_7C15) : p.lineSeed
+            px.withUnsafeMutableBufferPointer { (buf: inout UnsafeMutableBufferPointer<UInt8>) -> Void in
+                if useBack {
+                    inkIrregularLayer(buf, width: W, height: H, spacing: s, thickness: t, highlight: h, irregularity: irr,
+                                      luts: luts, slash: false, phase: p.linePhase, seed: p.lineSeed)
+                }
+                if useFwd {
+                    inkIrregularLayer(buf, width: W, height: H, spacing: s, thickness: t, highlight: h, irregularity: irr,
+                                      luts: luts, slash: true, phase: cross ? p.linePhase2 : p.linePhase, seed: seedFwd)
+                }
+            }
+            return
+        }
         let luts = lineLUTs(blend: p.lineBlend, opacity: p.lineOpacity, cross: cross)
         let phaseBack = p.linePhase
         // no X a segunda diagonal tem fase própria; sozinha, a `/` usa a mesma fase da `\`
@@ -118,6 +134,70 @@ enum StoryTextureEffects {
         }
     }
 
+    // MARK: - Gravura irregular (beta.30)
+
+    /// Passos de força da Gravura irregular: cada trecho usa a tabela mais próxima da própria força.
+    static let inkLevels = 32
+
+    /// `lineLUTs` para cada força de 0 a `inkLevels`: [força][faixa escura, realce][valor], tudo num vetor só.
+    static func inkLevelLUTs(blend: StoryLineBlend, opacity: Double, cross: Bool) -> [UInt8] {
+        var out: [UInt8] = []
+        out.reserveCapacity((inkLevels + 1) * 512)
+        for i in 0...inkLevels {
+            let part: Double = Double(i) / Double(inkLevels)
+            let l = lineLUTs(blend: blend, opacity: opacity * part, cross: cross)
+            out += l.dark
+            out += l.light
+        }
+        return out
+    }
+
+    /// Quantos px a linha anda dentro do próprio período (0 a `room`, a folga entre as linhas): nunca encosta na vizinha.
+    static func inkShift(line: Int, room: Int, irregularity r: Double, seed: UInt64) -> Int {
+        let span: Double = Double(room + 1) * wander(r)
+        return min(room, Int(hash01(line, -7, seed) * span))
+    }
+
+    /// Uma família de linhas da Gravura com irregularidade: as faixas continuam em pixel exato a 45°, mas cada linha sai um
+    /// pouco do lugar e é feita dos mesmos trechos do Tom (`toneStrength`): força diferente, e alguns somem.
+    static func inkIrregularLayer(_ buf: UnsafeMutableBufferPointer<UInt8>, width W: Int, height H: Int, spacing s: Int,
+                                  thickness t: Int, highlight h: Int, irregularity r: Double, luts: [UInt8],
+                                  slash: Bool, phase: Int, seed: UInt64) {
+        let room: Int = max(0, s - t - h)
+        let segLen: Double = StoryTexture.toneSegmentLength
+        let diag: Double = 0.5.squareRoot()
+        luts.withUnsafeBufferPointer { (lut: UnsafeBufferPointer<UInt8>) -> Void in
+            for y in 0..<H {
+                let start: Int = phase + (slash ? y : -y)
+                var k: Int = ((start % s) + s) % s
+                var line: Int = (start - k) / s
+                var shift: Int = inkShift(line: line, room: room, irregularity: r, seed: seed)
+                var o: Int = y * W * 4
+                for x in 0..<W {
+                    let d: Int = k - shift
+                    if d >= 0 && d < t + h {
+                        let along: Double = Double(slash ? x - y : x + y) * diag
+                        let f: Double = toneStrength(line: line, along: along, segmentLength: segLen, irregularity: r, seed: seed)
+                        let level: Int = Int((f * Double(inkLevels)).rounded())
+                        if level > 0 {
+                            let base: Int = level * 512 + (d < t ? 0 : 256)
+                            buf[o] = lut[base + Int(buf[o])]
+                            buf[o + 1] = lut[base + Int(buf[o + 1])]
+                            buf[o + 2] = lut[base + Int(buf[o + 2])]
+                        }
+                    }
+                    k += 1
+                    if k == s {
+                        k = 0
+                        line += 1
+                        shift = inkShift(line: line, room: room, irregularity: r, seed: seed)
+                    }
+                    o += 4
+                }
+            }
+        }
+    }
+
     // MARK: - Linhas no tom (beta.25)
 
     /// Número de 0 a 1 tirado de (a, b, semente): sempre o mesmo para os mesmos valores.
@@ -141,13 +221,18 @@ enum StoryTextureEffects {
     }
 
     /// Força do risco num trecho de uma linha (0 = falha). Sem irregularidade, sempre 1.
-    /// Com irregularidade `r` (0 a 1): até 30% dos trechos somem e a força dos outros varia entre 1 − 0,7·r e 1.
+    /// Com irregularidade `r` (0 a 1): uma fração `r` dos trechos some, em lugares sorteados pela semente (beta.30: antes era 0,3·r),
+    /// e a força dos outros varia entre 1 − 0,7·r e 1.
     @inline(__always)
     static func segmentStrength(line: Int, segment: Int, irregularity r: Double, seed: UInt64) -> Double {
         guard r > 0 else { return 1 }
-        if hash01(line, segment, seed) < 0.3 * r { return 0 }
+        if hash01(line, segment, seed) < r { return 0 }
         return 1 - r * 0.7 * hash01(line, segment, seed ^ 0x5DEE_CE66)
     }
+
+    /// beta.30: quanto do espaço livre a linha usa para sair do lugar: tudo a partir de 50% de irregularidade.
+    @inline(__always)
+    static func wander(_ r: Double) -> Double { min(1, 2 * r) }
 
     /// Perfil de uma linha no Tom: quanto o brilho muda a `d` px do centro (−1 = escurece tudo o que a força permite,
     /// +0,5 = clareia metade disso). Miolo escuro de `thickness` px com 1 px de borda suave e, colado de um lado,
@@ -203,7 +288,7 @@ enum StoryTextureEffects {
         let amp: Double = min(max(p.lineOpacity, 0), 0.6) * balance
         // quanto cada linha pode andar para o lado sem encostar na vizinha
         let room: Double = max(0, (s - t - 2) / 2)
-        let maxShift: Double = r * room
+        let maxShift: Double = wander(r) * room
         let reach: Double = t / 2 + 2.3
         let phaseFwd: Double = Double(cross ? p.linePhase2 : p.linePhase)
         let seedFwd: UInt64 = cross ? (p.lineSeed ^ 0x9E37_79B9_7F4A_7C15) : p.lineSeed
@@ -383,10 +468,52 @@ enum StoryTextureEffects {
         return out
     }
 
+    /// beta.30: divisa entre as listras `i − 1` e `i`, em períodos. Sem irregularidade é o próprio `i`; com ela, anda até
+    /// ±0,25·`wander(r)`, então a largura de cada listra fica entre metade e uma vez e meia o espaçamento, e a média continua igual.
+    static func stripeEdge(_ i: Int, irregularity r: Double, seed: UInt64) -> Double {
+        let h: Double = hash01(i, -7, seed)
+        return Double(i) + (h * 2 - 1) * 0.25 * wander(r)
+    }
+
+    /// beta.30: percorre uma linha de pixels guardando a listra atual (as divisas só são recalculadas quando a listra muda).
+    struct StripeCursor {
+        let irregularity: Double
+        let seed: UInt64
+        var line: Int
+        var lo: Double
+        var hi: Double
+
+        init(n: Double, irregularity r: Double, seed: UInt64) {
+            self.irregularity = r
+            self.seed = seed
+            var i: Int = Int(n.rounded(.down))
+            if n < StoryTextureEffects.stripeEdge(i, irregularity: r, seed: seed) { i -= 1 }
+            line = i
+            lo = StoryTextureEffects.stripeEdge(i, irregularity: r, seed: seed)
+            hi = StoryTextureEffects.stripeEdge(i + 1, irregularity: r, seed: seed)
+        }
+
+        /// Onda (−1 a 1) já com a força do trecho. `n` (em períodos) só pode crescer de uma chamada para a outra.
+        mutating func value(n: Double, along u: Double) -> Double {
+            while n >= hi {
+                line += 1
+                lo = hi
+                hi = StoryTextureEffects.stripeEdge(line + 1, irregularity: irregularity, seed: seed)
+            }
+            let f: Double = (n - lo) / (hi - lo)
+            let step: Int = Int((f * Double(StoryTextureEffects.stripeWaveSteps)).rounded(.down)) & (StoryTextureEffects.stripeWaveSteps - 1)
+            let strength: Double = StoryTextureEffects.toneStrength(line: line, along: u, segmentLength: StoryTexture.toneSegmentLength,
+                                                irregularity: irregularity, seed: seed)
+            return StoryTextureEffects.stripeWave[step] * strength
+        }
+    }
+
     /// Listras suaves e neutras, como a trama de impressão do criativo de referência.
     ///
-    /// - Onda senoidal regular de período `lineSpacing` px, a `lineAngle` graus da horizontal (mesma convenção do Tom:
-    ///   `\` n = x·sen − y·cos, `/` n = x·sen + y·cos). Nada de irregularidade, falhas ou trechos sorteados.
+    /// - Onda senoidal de período `lineSpacing` px, a `lineAngle` graus da horizontal (mesma convenção do Tom:
+    ///   `\` n = x·sen − y·cos, `/` n = x·sen + y·cos).
+    /// - beta.30: com irregularidade, cada listra tem a própria largura (`stripeEdge`) e trechos de força diferente, com falhas
+    ///   (`toneStrength`, os mesmos do Tom). A onda vale zero na divisa entre duas listras, então nada disso cria degrau.
     /// - Soma o MESMO valor em R, G e B: `lineOpacity · onda · peso · 255`. A faixa clara fica levemente acinzentada e a escura
     ///   um pouco mais saturada — é o que diferencia do Tom (que multiplica e mantém a cor exata) e da Gravura (preto e branco).
     /// - O peso vem da luminância suavizada da imagem ANTES das listras (`stripeLightWeight` e `stripeDarkWeight`):
@@ -412,6 +539,39 @@ enum StoryTextureEffects {
         let stepX: Double = sn * scale
         let phaseBack: Double = Double(p.linePhase)
         let phaseFwd: Double = Double(cross ? p.linePhase2 : p.linePhase)
+        let irr: Double = p.lineIrregularity.isFinite ? min(max(p.lineIrregularity, 0), 1) : 0
+        if irr > 0 {
+            let seedFwd: UInt64 = cross ? (p.lineSeed ^ 0x9E37_79B9_7F4A_7C15) : p.lineSeed
+            let up: [Double] = stripeLightWeight, down: [Double] = stripeDarkWeight
+            for y in 0..<H {
+                let yd: Double = Double(y)
+                var back = StripeCursor(n: (phaseBack - yd * cs) / spacing, irregularity: irr, seed: p.lineSeed)
+                var fwd = StripeCursor(n: (phaseFwd + yd * cs) / spacing, irregularity: irr, seed: seedFwd)
+                for x in 0..<W {
+                    let xd: Double = Double(x)
+                    let i: Int = y * W + x
+                    let l: Int = Int(luma[i])
+                    var w: Double = 0
+                    if useBack {
+                        let v: Double = back.value(n: (phaseBack - yd * cs + xd * sn) / spacing, along: xd * cs + yd * sn)
+                        w += v * (v > 0 ? up[l] : down[l])
+                    }
+                    if useFwd {
+                        let v: Double = fwd.value(n: (phaseFwd + yd * cs + xd * sn) / spacing, along: xd * cs - yd * sn)
+                        w += v * (v > 0 ? up[l] : down[l])
+                    }
+                    if w != 0 {
+                        let d: Double = w * amp
+                        for c in 0..<3 {
+                            let o: Int = i * 4 + c
+                            let q: Double = (Double(px[o]) + d).rounded()
+                            px[o] = UInt8(min(max(q, 0), 255))
+                        }
+                    }
+                }
+            }
+            return
+        }
         stripeWave.withUnsafeBufferPointer { (wave: UnsafeBufferPointer<Double>) -> Void in
             stripeLightWeight.withUnsafeBufferPointer { (up: UnsafeBufferPointer<Double>) -> Void in
                 stripeDarkWeight.withUnsafeBufferPointer { (down: UnsafeBufferPointer<Double>) -> Void in

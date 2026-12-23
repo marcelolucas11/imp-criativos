@@ -57,8 +57,9 @@ final class StoryTextureTests: XCTestCase {
     // MARK: - Opções e sorteio
 
     func testTexturesAreOffByDefaultAndDoNotChangeOlderValues() {
-        let off = textureOptions
-        var on = off
+        var off = textureOptions
+        off.linesEnabled = false
+        var on = textureOptions
         on.texturePreset = .intense
         XCTAssertEqual(off.texturePreset, .off)
         XCTAssertFalse(off.texture.isActive)
@@ -89,7 +90,7 @@ final class StoryTextureTests: XCTestCase {
             XCTAssertEqual(s.lineSpacing, 10)
             XCTAssertEqual(s.lineThickness, 2)
             XCTAssertEqual(s.lineAngle, 55, accuracy: 3.0001)
-            XCTAssertEqual(s.lineIrregularity, 0.6, accuracy: 1e-9)
+            XCTAssertEqual(s.lineIrregularity, 0.15, accuracy: 1e-9)
             XCTAssertGreaterThan(s.jitterLevel, 0)
             XCTAssertLessThanOrEqual(s.jitterLevel, 0.15 + 1e-9, "serrilhado mínimo")
             XCTAssertTrue(s.aberrationDX != 0 || s.aberrationDY != 0)
@@ -212,7 +213,7 @@ final class StoryTextureTests: XCTestCase {
         t.lineAngle = 5
         t.lineIrregularity = 300
         XCTAssertEqual(t.clamped().lineAngle, 30, "ângulo de 30° a 75°")
-        XCTAssertEqual(t.clamped().lineIrregularity, 100)
+        XCTAssertEqual(t.clamped().lineIrregularity, 80)
         t.lineAngle = 120
         XCTAssertEqual(t.clamped().lineAngle, 75)
         var o = textureOptions
@@ -628,11 +629,11 @@ final class StoryTextureTests: XCTestCase {
             return px
         }
         func darkCount(_ px: [UInt8]) -> Int { (0..<(W * H)).filter { px[$0 * 4 + 1] < 100 }.count }
-        let regular = render(0), irregular = render(1)
+        let regular = render(0), irregular = render(0.4)
         XCTAssertLessThan(Double(darkCount(irregular)), Double(darkCount(regular)) * 0.85, "com irregularidade há falhas e trechos fracos")
         XCTAssertGreaterThan(darkCount(irregular), darkCount(regular) / 5, "mas as linhas continuam lá")
-        XCTAssertEqual(render(1), render(1), "mesma semente, mesmo desenho")
-        XCTAssertNotEqual(render(1, seed: 1), render(1, seed: 2), "outra imagem, outro desenho")
+        XCTAssertEqual(render(0.4), render(0.4), "mesma semente, mesmo desenho")
+        XCTAssertNotEqual(render(0.4, seed: 1), render(0.4, seed: 2), "outra imagem, outro desenho")
         XCTAssertEqual(render(0, seed: 1), render(0, seed: 2), "sem irregularidade a semente não importa")
     }
 
@@ -857,6 +858,107 @@ final class StoryTextureTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(StoryOptions.self, from: JSONEncoder().encode(c)), c)
         let old = #"{"texturePreset":"balanced","linesEnabled":true,"lineStyle":"tone"}"#.data(using: .utf8)!
         XCTAssertEqual(try JSONDecoder().decode(StoryOptions.self, from: old).customStripeLines, StoryLineSettings.preset(.balanced, style: .stripe))
+    }
+
+    // MARK: - Irregularidade nos três estilos (beta.30)
+
+    func testEveryStyleAndLevelIsIrregular() {
+        var o = textureOptions
+        for style in StoryLineStyle.allCases {
+            o.lineStyle = style
+            for (level, percent) in [(StoryTexturePreset.off, 0.10), (.subtle, 0.15), (.balanced, 0.20), (.intense, 0.30)] {
+                o.texturePreset = level
+                let p = StoryParams.sample(o, seed: 9)
+                XCTAssertGreaterThan(p.lineOpacity, 0, "as linhas aparecem em qualquer nível")
+                XCTAssertEqual(p.lineIrregularity, percent, accuracy: 1e-9, "\(style) \(level)")
+                XCTAssertNotEqual(p.lineSeed, 0, "\(style) \(level)")
+            }
+            // nem um 0% vindo de fora deixa as linhas regulares
+            o.texturePreset = .custom
+            o.customLines.irregularity = 0
+            XCTAssertEqual(StoryParams.sample(o, seed: 9).lineIrregularity, 0.05, accuracy: 1e-9)
+        }
+        // Desligado com as linhas ligadas: só elas; com as linhas desligadas, nada
+        o.texturePreset = .off
+        XCTAssertEqual(StoryParams.sample(o, seed: 9).jitterLevel, 0)
+        o.linesEnabled = false
+        XCTAssertFalse(StoryParams.sample(o, seed: 9).hasTexture)
+    }
+
+    func testThePercentageIsTheShareOfTheLinesThatFailsAtRandomPlaces() {
+        for r in [0.1, 0.3, 0.6] {
+            func gaps(_ seed: UInt64) -> [Bool] {
+                (0..<100).flatMap { l in (0..<40).map { StoryTextureEffects.segmentStrength(line: l, segment: $0, irregularity: r, seed: seed) == 0 } }
+            }
+            let a = gaps(11), b = gaps(12)
+            XCTAssertEqual(Double(a.filter { $0 }.count) / Double(a.count), r, accuracy: 0.03, "\(r)")
+            XCTAssertNotEqual(a, b, "outra semente, falhas em outros lugares")
+        }
+    }
+
+    func testRegularLinesSavedByOlderVersionsOpenIrregular() throws {
+        let old = #"{"texturePreset":"custom","linesEnabled":true,"lineStyle":"stripe","customInkLines":{"opacityPercent":44,"irregularity":0},"customStripeLines":{"opacityPercent":70,"irregularity":0},"customToneLines":{"irregularity":35}}"#.data(using: .utf8)!
+        let o = try JSONDecoder().decode(StoryOptions.self, from: old)
+        XCTAssertEqual(o.customInkLines.irregularity, 20)
+        XCTAssertEqual(o.customStripeLines.irregularity, 20)
+        XCTAssertEqual(o.customToneLines.irregularity, 35, "o que já era irregular fica como estava")
+        XCTAssertEqual(o.customInkLines.opacityPercent, 44)
+        XCTAssertEqual(o.customStripeLines.opacityPercent, 70)
+    }
+
+    func testInkAndStripeIrregularityBreaksTheLinesAndSeedChangesTheDrawing() {
+        let W = 240, H = 240
+        for style in [StoryLineStyle.ink, .stripe] {
+            for direction in [StoryLineDirection.backslash, .slash, .cross] {
+                func render(_ irregularity: Double, seed: UInt64 = 42) -> [UInt8] {
+                    var px = coloured(W, H, 128, 128, 128)
+                    var p = style == .ink ? linesParams(direction) : stripeParams(direction, amplitude: 0.136)
+                    p.lineIrregularity = irregularity
+                    p.lineSeed = seed
+                    StoryTextureEffects.applyLines(&px, width: W, height: H, params: p)
+                    return px
+                }
+                func marked(_ px: [UInt8]) -> Int { (0..<(W * H)).filter { abs(Int(px[$0 * 4 + 1]) - 128) > 10 }.count }
+                let regular = render(0), irregular = render(0.3)
+                XCTAssertNotEqual(regular, irregular)
+                XCTAssertLessThan(Double(marked(irregular)), Double(marked(regular)) * (direction == .cross ? 1 : 0.95), "há falhas e trechos fracos: \(style) \(direction)")
+                XCTAssertGreaterThan(marked(irregular), marked(regular) / 3, "mas as linhas continuam lá: \(style) \(direction)")
+                XCTAssertEqual(irregular, render(0.3), "mesma semente, mesmo desenho")
+                XCTAssertNotEqual(render(0.6, seed: 1), render(0.6, seed: 2), "outra imagem, outro desenho")
+                XCTAssertEqual(render(0, seed: 1), render(0, seed: 2))
+            }
+        }
+    }
+
+    func testIrregularStripesVaryInWidthButKeepNeutralColourAndBrightness() {
+        var widths = Set<Int>()
+        for i in -50..<50 {
+            let w: Double = StoryTextureEffects.stripeEdge(i + 1, irregularity: 0.6, seed: 5) - StoryTextureEffects.stripeEdge(i, irregularity: 0.6, seed: 5)
+            XCTAssertGreaterThan(w, 0.499)
+            XCTAssertLessThan(w, 1.501)
+            widths.insert(Int(w * 20))
+        }
+        XCTAssertGreaterThan(widths.count, 5, "larguras diferentes")
+        let W = 240, H = 240
+        var px = coloured(W, H, 150, 120, 90)
+        var p = stripeParams(.cross)
+        p.lineIrregularity = 0.6
+        p.lineSeed = 7
+        StoryTextureEffects.applyLines(&px, width: W, height: H, params: p)
+        var sum = 0
+        for i in 0..<(W * H) {
+            let o = i * 4
+            XCTAssertEqual(Int(px[o]) - Int(px[o + 1]), 30)
+            XCTAssertEqual(Int(px[o + 1]) - Int(px[o + 2]), 30)
+            sum += Int(px[o + 1])
+        }
+        XCTAssertEqual(Double(sum) / Double(W * H), 120, accuracy: 1.5, "o brilho geral não muda")
+        for v: UInt8 in [0, 255] {
+            var flat = coloured(60, 60, v, v, v)
+            let before = flat
+            StoryTextureEffects.applyLines(&flat, width: 60, height: 60, params: p)
+            XCTAssertEqual(flat, before, "\(v) não muda")
+        }
     }
 
     func testBackslashRunsTopLeftToBottomRightAndSlashTheOtherWay() {
@@ -1304,7 +1406,7 @@ final class StoryTextureTests: XCTestCase {
             p.lineThickness = style == .tone ? 2 : 3
             p.lineDirection = direction
             p.lineAngle = style == .ink ? 45 : 55
-            p.lineIrregularity = style == .tone ? 0.6 : 0
+            p.lineIrregularity = 0.3 // beta.30: os três estilos são irregulares
             p.lineSeed = 99
             p.linePhase = 3
             p.linePhase2 = 6

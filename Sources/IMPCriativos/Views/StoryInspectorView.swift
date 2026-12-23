@@ -125,7 +125,7 @@ struct StoryInspectorView: View {
                      : "Arraste a imagem para mover as duas ao mesmo tempo (com zoom)")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if batch.options.texturePreset == .off {
+            if !batch.options.texture.isActive {
                 Text("As texturas estão desligadas. Escolha Sutil, Equilibrado, Intenso ou Personalizado em \"Intensidade das texturas\" para ver linhas, serrilhado, aberração e bloom aqui.")
                     .font(.caption).foregroundStyle(Brand.warning)
             }
