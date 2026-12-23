@@ -8,10 +8,11 @@ Mac e Windows. Antes só o Tom era irregular; a Gravura e as Listras suaves saí
 
 - **Gravura:** cada linha sai um pouco do lugar e é feita de trechos com força diferente, com falhas. Continua em pixel exato a 45°.
 - **Listras suaves:** cada listra tem a própria largura e trechos de força diferente, com falhas. Continuam neutras e sem mexer no preto e no branco puros.
-- **Níveis:** Gravura e Listras usam 60% de irregularidade em Sutil, Equilibrado e Intenso. O Tom não mudou (60%, 50% e 40%).
-- **Personalizado:** o slider Irregularidade aparece nos três estilos e vai de 20% a 100%. Não existe mais linha totalmente regular.
-- **Opções salvas** com irregularidade abaixo de 20% abrem com 60%.
-- Com as falhas, a Gravura e as Listras cobrem menos a imagem que antes no mesmo nível. Para marcar mais, suba a Intensidade das linhas no Personalizado.
+- **A porcentagem é a quantidade de falhas**, nos três estilos: em 30%, cerca de 30% dos trechos das linhas somem. O app sorteia onde elas caem, em cada imagem e em cada versão.
+- **Níveis:** 10% em Desligado, 15% no Sutil, 20% no Equilibrado e 30% no Intenso, iguais nos três estilos.
+- **Desligado** agora mantém as linhas (leves) quando a chave Linhas diagonais está ligada; serrilhado, aberração e bloom continuam desligados. Para tirar as linhas, é só desligar a chave.
+- **Personalizado:** o slider Irregularidade aparece nos três estilos e vai de 5% a 80%. Não existe mais linha totalmente regular.
+- **Opções salvas** com irregularidade abaixo de 5% abrem com 20%.
 - **Sorteio:** nenhum sorteio novo. O desenho usa a semente que o Tom já usava, então cada imagem e cada versão sai diferente.
 
 ## [1.0.0-beta.29] — 2026-11-30

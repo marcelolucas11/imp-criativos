@@ -125,7 +125,7 @@ public sealed class StoryInspectorWindow : Window
                 ? "Arraste a barra para comparar · arraste a imagem para mover (com zoom)"
                 : "Arraste a imagem para mover as duas ao mesmo tempo (com zoom)"),
         }), 0);
-        if (o.TexturePreset == StoryTexturePreset.Off)
+        if (!o.Texture.IsActive)
             U.Add(s, U.Caption("As texturas estão desligadas. Escolha Sutil, Equilibrado, Intenso ou Personalizado em \"Intensidade das texturas\" para ver linhas, serrilhado, aberração e bloom aqui.", Brand.Warning), 3);
         if (B.PreviewSummary.Length > 0) U.Add(s, U.T(B.PreviewSummary, 10.5, color: Brand.Secondary), 3);
         U.Add(s, U.T("100% = um pixel da imagem para cada pixel da tela. O arquivo final tem exatamente estes pixels.", 10.5, color: Brand.Secondary), 3);

@@ -173,10 +173,10 @@ struct StoryOptimizerView: View {
                         Text("Direção")
                         LineDirectionPicker(selection: $batch.options.lineDirection)
                     }
-                    Text("A força e as medidas das linhas vêm do nível escolhido em \"Intensidade das texturas\", logo abaixo. Cada estilo tem os próprios níveis Sutil, Equilibrado e Intenso.")
+                    Text("A força e as medidas das linhas vêm do nível escolhido em \"Intensidade das texturas\", logo abaixo. Cada estilo tem os próprios níveis Sutil, Equilibrado e Intenso. As falhas são sorteadas em cada imagem: 10% das linhas em Desligado, 15% no Sutil, 20% no Equilibrado e 30% no Intenso. No Personalizado você escolhe a porcentagem.")
                         .font(.caption).foregroundStyle(.secondary)
                     if batch.options.texturePreset == .off {
-                        Text("O nível está em Desligado: escolha Sutil, Equilibrado, Intenso ou Personalizado abaixo para as linhas aparecerem.")
+                        Text("O nível está em Desligado: só as linhas aparecem, leves e com 10% de falhas. Para tirar as linhas, desligue a chave acima.")
                             .font(.caption).foregroundStyle(Brand.warning)
                     }
                 } else {
@@ -195,11 +195,11 @@ struct StoryOptimizerView: View {
                     .foregroundStyle(batch.options.texturePreset == .intense ? Brand.warning : .secondary)
                 if batch.options.texturePreset == .custom {
                     textureControls
-                } else if batch.options.texturePreset != .off {
+                } else if batch.options.texture.isActive {
                     Text(Self.describe(batch.options.texture))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if batch.options.texturePreset != .off {
+                if batch.options.texture.isActive {
                     Text("Vale junto com a Intensidade acima. Use \"Inspecionar Antes / Depois\" para dar zoom nas letras antes de processar o lote.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -345,7 +345,7 @@ struct StoryOptimizerView: View {
                 slider("Espessura", $batch.options.customLines.thickness, StoryTexture.thicknessRange, step: 1, format: "%.0f px")
                 if batch.options.lineStyle == .tone {
                     slider("Ângulo", $batch.options.customLines.angle, StoryTexture.angleRange, step: 1, format: "%.0f°")
-                    Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
+                    Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Picker("Mistura", selection: $batch.options.customLines.blend) {
@@ -357,7 +357,7 @@ struct StoryOptimizerView: View {
                         Text("**Overlay:** depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.")
                     }
                     .font(.caption).foregroundStyle(.secondary)
-                    Text("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
+                    Text("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -385,7 +385,7 @@ struct StoryOptimizerView: View {
     }
 
     /// beta.28: legenda do Personalizado das Listras suaves.
-    static let stripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%)."
+    static let stripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%)."
 
     /// Resumo das texturas do preset em uma linha.
     static func describe(_ t: StoryTexture) -> String {

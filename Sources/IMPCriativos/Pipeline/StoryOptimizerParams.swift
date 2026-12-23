@@ -453,7 +453,7 @@ enum StoryTexturePreset: String, CaseIterable, Identifiable, Codable {
 
     var hint: String {
         switch self {
-        case .off: return "Sem linhas, serrilhado, aberração nem bloom."
+        case .off: return "Sem serrilhado, aberração nem bloom. Se as linhas estiverem ligadas acima, elas continuam aparecendo, leves e irregulares."
         case .subtle: return "Linhas leves, micro-aberração e serrilhado mínimo. O texto continua limpo."
         case .balanced: return "Linhas bem visíveis, serrilhado moderado e deslocamento RGB médio."
         case .intense: return "Linhas fortes, serrilhado alto, aberração cromática e bloom fortes. Confira o texto no zoom antes de processar o lote."
@@ -490,8 +490,9 @@ struct StoryTexture: Codable, Equatable {
 
     static let percentRange: ClosedRange<Double> = 0...100
     static let spacingRange: ClosedRange<Double> = 4...18
-    /// 1.0.0-beta.30: as linhas são sempre irregulares, então o slider não chega a 0%.
-    static let irregularityRange: ClosedRange<Double> = 20...100
+    /// 1.0.0-beta.30: quanto da linha falha (o lugar das falhas é sorteado). Nunca 0%, porque toda linha é irregular,
+    /// nem 100%, porque não sobraria linha.
+    static let irregularityRange: ClosedRange<Double> = 5...80
     static let thicknessRange: ClosedRange<Double> = 2...8
     static let aberrationMaxPixels = 6
     /// Teto da opacidade da faixa escura (a leitura do texto não some mesmo com o slider em 100%).
@@ -658,7 +659,7 @@ struct StoryLineSettings: Codable, Equatable {
 
     init() {}
 
-    init(opacityPercent: Double, spacing: Double, thickness: Double, angle: Double = 55, irregularity: Double = 60, blend: StoryLineBlend = .hardLight) {
+    init(opacityPercent: Double, spacing: Double, thickness: Double, angle: Double = 55, irregularity: Double = 20, blend: StoryLineBlend = .hardLight) {
         self.opacityPercent = opacityPercent
         self.spacing = spacing
         self.thickness = thickness
@@ -682,19 +683,23 @@ struct StoryLineSettings: Codable, Equatable {
         t.lineBlend = blend
     }
 
-    /// Níveis de cada estilo. Desligado e Personalizado não têm nível próprio (devolvem o Equilibrado).
+    /// Níveis de cada estilo. O Personalizado não tem nível próprio (devolve o Equilibrado).
     static func preset(_ level: StoryTexturePreset, style: StoryLineStyle) -> StoryLineSettings {
         switch (style, level) {
-        case (.tone, .subtle): return StoryLineSettings(opacityPercent: 30, spacing: 10, thickness: 2, angle: 55, irregularity: 60)
-        case (.tone, .intense): return StoryLineSettings(opacityPercent: 90, spacing: 8, thickness: 3, angle: 55, irregularity: 40)
-        case (.tone, _): return StoryLineSettings(opacityPercent: 60, spacing: 9, thickness: 3, angle: 55, irregularity: 50)
-        case (.ink, .subtle): return StoryLineSettings(opacityPercent: 20, spacing: 12, thickness: 2, irregularity: 60, blend: .hardLight)
-        case (.ink, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 8, thickness: 4, irregularity: 60, blend: .hardLight)
-        case (.ink, _): return StoryLineSettings(opacityPercent: 50, spacing: 8, thickness: 3, irregularity: 60, blend: .hardLight)
+        // beta.30: em Desligado só as linhas aparecem (se estiverem ligadas), com as medidas do Sutil
+        case (.tone, .off): return StoryLineSettings(opacityPercent: 30, spacing: 10, thickness: 2, angle: 55, irregularity: 10)
+        case (.ink, .off): return StoryLineSettings(opacityPercent: 20, spacing: 12, thickness: 2, irregularity: 10, blend: .hardLight)
+        case (.stripe, .off): return StoryLineSettings(opacityPercent: 35, spacing: 12, thickness: 2, angle: 55, irregularity: 10)
+        case (.tone, .subtle): return StoryLineSettings(opacityPercent: 30, spacing: 10, thickness: 2, angle: 55, irregularity: 15)
+        case (.tone, .intense): return StoryLineSettings(opacityPercent: 90, spacing: 8, thickness: 3, angle: 55, irregularity: 30)
+        case (.tone, _): return StoryLineSettings(opacityPercent: 60, spacing: 9, thickness: 3, angle: 55, irregularity: 20)
+        case (.ink, .subtle): return StoryLineSettings(opacityPercent: 20, spacing: 12, thickness: 2, irregularity: 15, blend: .hardLight)
+        case (.ink, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 8, thickness: 4, irregularity: 30, blend: .hardLight)
+        case (.ink, _): return StoryLineSettings(opacityPercent: 50, spacing: 8, thickness: 3, irregularity: 20, blend: .hardLight)
         // beta.28: o espaçamento e o ângulo são os do criativo de referência; o nível só muda a força
-        case (.stripe, .subtle): return StoryLineSettings(opacityPercent: 35, spacing: 12, thickness: 2, angle: 55, irregularity: 60)
-        case (.stripe, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 12, thickness: 2, angle: 55, irregularity: 60)
-        case (.stripe, _): return StoryLineSettings(opacityPercent: 60, spacing: 12, thickness: 2, angle: 55, irregularity: 60)
+        case (.stripe, .subtle): return StoryLineSettings(opacityPercent: 35, spacing: 12, thickness: 2, angle: 55, irregularity: 15)
+        case (.stripe, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 12, thickness: 2, angle: 55, irregularity: 30)
+        case (.stripe, _): return StoryLineSettings(opacityPercent: 60, spacing: 12, thickness: 2, angle: 55, irregularity: 20)
         }
     }
 
@@ -708,7 +713,7 @@ struct StoryLineSettings: Codable, Equatable {
         angle = v(.angle, angle)
         // beta.30: antes, a Gravura e as Listras gravavam 0% (e o Tom aceitava 0%). Agora toda linha é irregular.
         let saved: Double = v(.irregularity, irregularity)
-        irregularity = saved < StoryTexture.irregularityRange.lowerBound ? 60 : saved
+        irregularity = saved < StoryTexture.irregularityRange.lowerBound ? 20 : saved
         blend = v(.blend, blend)
     }
 }
@@ -823,7 +828,8 @@ struct StoryOptions: Codable, Equatable {
 
     /// Efeitos de textura em vigor: o nível escolhido mais as linhas (ligadas, estilo e direção escolhidos antes do nível).
     var texture: StoryTexture {
-        if texturePreset == .off { return .none }
+        // beta.30: em Desligado as linhas ligadas continuam valendo; só os outros efeitos somem
+        if texturePreset == .off, !linesEnabled { return .none }
         var t = texturePreset == .custom ? customTexture : Self.baseTexture(texturePreset)
         t.lines = linesEnabled
         t.lineStyle = lineStyle

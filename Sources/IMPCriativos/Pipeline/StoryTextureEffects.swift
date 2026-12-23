@@ -154,7 +154,7 @@ enum StoryTextureEffects {
 
     /// Quantos px a linha anda dentro do próprio período (0 a `room`, a folga entre as linhas): nunca encosta na vizinha.
     static func inkShift(line: Int, room: Int, irregularity r: Double, seed: UInt64) -> Int {
-        let span: Double = Double(room + 1) * r
+        let span: Double = Double(room + 1) * wander(r)
         return min(room, Int(hash01(line, -7, seed) * span))
     }
 
@@ -221,13 +221,18 @@ enum StoryTextureEffects {
     }
 
     /// Força do risco num trecho de uma linha (0 = falha). Sem irregularidade, sempre 1.
-    /// Com irregularidade `r` (0 a 1): até 30% dos trechos somem e a força dos outros varia entre 1 − 0,7·r e 1.
+    /// Com irregularidade `r` (0 a 1): uma fração `r` dos trechos some, em lugares sorteados pela semente (beta.30: antes era 0,3·r),
+    /// e a força dos outros varia entre 1 − 0,7·r e 1.
     @inline(__always)
     static func segmentStrength(line: Int, segment: Int, irregularity r: Double, seed: UInt64) -> Double {
         guard r > 0 else { return 1 }
-        if hash01(line, segment, seed) < 0.3 * r { return 0 }
+        if hash01(line, segment, seed) < r { return 0 }
         return 1 - r * 0.7 * hash01(line, segment, seed ^ 0x5DEE_CE66)
     }
+
+    /// beta.30: quanto do espaço livre a linha usa para sair do lugar: tudo a partir de 50% de irregularidade.
+    @inline(__always)
+    static func wander(_ r: Double) -> Double { min(1, 2 * r) }
 
     /// Perfil de uma linha no Tom: quanto o brilho muda a `d` px do centro (−1 = escurece tudo o que a força permite,
     /// +0,5 = clareia metade disso). Miolo escuro de `thickness` px com 1 px de borda suave e, colado de um lado,
@@ -283,7 +288,7 @@ enum StoryTextureEffects {
         let amp: Double = min(max(p.lineOpacity, 0), 0.6) * balance
         // quanto cada linha pode andar para o lado sem encostar na vizinha
         let room: Double = max(0, (s - t - 2) / 2)
-        let maxShift: Double = r * room
+        let maxShift: Double = wander(r) * room
         let reach: Double = t / 2 + 2.3
         let phaseFwd: Double = Double(cross ? p.linePhase2 : p.linePhase)
         let seedFwd: UInt64 = cross ? (p.lineSeed ^ 0x9E37_79B9_7F4A_7C15) : p.lineSeed
@@ -464,10 +469,10 @@ enum StoryTextureEffects {
     }
 
     /// beta.30: divisa entre as listras `i − 1` e `i`, em períodos. Sem irregularidade é o próprio `i`; com ela, anda até
-    /// ±0,25·r, então a largura de cada listra vai de 1 − 0,5·r a 1 + 0,5·r do espaçamento, e a média continua igual.
+    /// ±0,25·`wander(r)`, então a largura de cada listra fica entre metade e uma vez e meia o espaçamento, e a média continua igual.
     static func stripeEdge(_ i: Int, irregularity r: Double, seed: UInt64) -> Double {
         let h: Double = hash01(i, -7, seed)
-        return Double(i) + (h * 2 - 1) * 0.25 * r
+        return Double(i) + (h * 2 - 1) * 0.25 * wander(r)
     }
 
     /// beta.30: percorre uma linha de pixels guardando a listra atual (as divisas só são recalculadas quando a listra muda).

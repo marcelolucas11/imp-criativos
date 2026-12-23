@@ -180,7 +180,7 @@ public static class StoryLabels
 
     public static string Hint(this StoryTexturePreset p) => p switch
     {
-        StoryTexturePreset.Off => "Sem linhas, serrilhado, aberração nem bloom.",
+        StoryTexturePreset.Off => "Sem serrilhado, aberração nem bloom. Se as linhas estiverem ligadas acima, elas continuam aparecendo, leves e irregulares.",
         StoryTexturePreset.Subtle => "Linhas leves, micro-aberração e serrilhado mínimo. O texto continua limpo.",
         StoryTexturePreset.Balanced => "Linhas bem visíveis, serrilhado moderado e deslocamento RGB médio.",
         StoryTexturePreset.Intense => "Linhas fortes, serrilhado alto, aberração cromática e bloom fortes. Confira o texto no zoom antes de processar o lote.",
@@ -346,8 +346,8 @@ public sealed record StoryTexture
 
     public static readonly (double Lo, double Hi) PercentRange = (0, 100);
     public static readonly (double Lo, double Hi) SpacingRange = (4, 18);
-    /// <summary>1.0.0-beta.30: as linhas são sempre irregulares, então o slider não chega a 0%.</summary>
-    public static readonly (double Lo, double Hi) IrregularityRange = (20, 100);
+    /// <summary>1.0.0-beta.30: quanto da linha falha (o lugar das falhas é sorteado). Nunca 0% (toda linha é irregular) nem 100%.</summary>
+    public static readonly (double Lo, double Hi) IrregularityRange = (5, 80);
     public static readonly (double Lo, double Hi) ThicknessRange = (2, 8);
     public const int AberrationMaxPixels = 6;
     /// <summary>Teto da opacidade da faixa escura (a leitura do texto não some mesmo com o slider em 100%).</summary>
@@ -535,7 +535,7 @@ public sealed record StoryLineSettings
 
     public StoryLineSettings() { }
 
-    public StoryLineSettings(double opacityPercent, double spacing, double thickness, double angle = 55, double irregularity = 60,
+    public StoryLineSettings(double opacityPercent, double spacing, double thickness, double angle = 55, double irregularity = 20,
         StoryLineBlend blend = StoryLineBlend.HardLight)
     {
         OpacityPercent = opacityPercent;
@@ -562,27 +562,31 @@ public sealed record StoryLineSettings
 
     /// <summary>
     /// beta.30: antes, a Gravura e as Listras gravavam 0% (e o Tom aceitava 0%). Agora toda linha é irregular:
-    /// um valor salvo abaixo do mínimo passa para 60%.
+    /// um valor salvo abaixo do mínimo passa para 20%.
     /// </summary>
     public StoryLineSettings AlwaysIrregular()
     {
-        if (!(Irregularity >= StoryTexture.IrregularityRange.Lo)) Irregularity = 60;
+        if (!(Irregularity >= StoryTexture.IrregularityRange.Lo)) Irregularity = 20;
         return this;
     }
 
-    /// <summary>Níveis de cada estilo. Desligado e Personalizado não têm nível próprio (devolvem o Equilibrado).</summary>
+    /// <summary>Níveis de cada estilo. O Personalizado não tem nível próprio (devolve o Equilibrado).</summary>
     public static StoryLineSettings Preset(StoryTexturePreset level, StoryLineStyle style) => (style, level) switch
     {
-        (StoryLineStyle.Tone, StoryTexturePreset.Subtle) => new(30, 10, 2, 55, 60),
-        (StoryLineStyle.Tone, StoryTexturePreset.Intense) => new(90, 8, 3, 55, 40),
-        (StoryLineStyle.Tone, _) => new(60, 9, 3, 55, 50),
-        (StoryLineStyle.Ink, StoryTexturePreset.Subtle) => new(20, 12, 2, irregularity: 60, blend: StoryLineBlend.HardLight),
-        (StoryLineStyle.Ink, StoryTexturePreset.Intense) => new(85, 8, 4, irregularity: 60, blend: StoryLineBlend.HardLight),
+        // beta.30: em Desligado só as linhas aparecem (se estiverem ligadas), com as medidas do Sutil
+        (StoryLineStyle.Tone, StoryTexturePreset.Off) => new(30, 10, 2, 55, 10),
+        (StoryLineStyle.Ink, StoryTexturePreset.Off) => new(20, 12, 2, irregularity: 10, blend: StoryLineBlend.HardLight),
+        (StoryLineStyle.Stripe, StoryTexturePreset.Off) => new(35, 12, 2, 55, 10),
+        (StoryLineStyle.Tone, StoryTexturePreset.Subtle) => new(30, 10, 2, 55, 15),
+        (StoryLineStyle.Tone, StoryTexturePreset.Intense) => new(90, 8, 3, 55, 30),
+        (StoryLineStyle.Tone, _) => new(60, 9, 3, 55, 20),
+        (StoryLineStyle.Ink, StoryTexturePreset.Subtle) => new(20, 12, 2, irregularity: 15, blend: StoryLineBlend.HardLight),
+        (StoryLineStyle.Ink, StoryTexturePreset.Intense) => new(85, 8, 4, irregularity: 30, blend: StoryLineBlend.HardLight),
         // beta.28: o espaçamento e o ângulo são os do criativo de referência; o nível só muda a força
-        (StoryLineStyle.Stripe, StoryTexturePreset.Subtle) => new(35, 12, 2, 55, 60),
-        (StoryLineStyle.Stripe, StoryTexturePreset.Intense) => new(85, 12, 2, 55, 60),
-        (StoryLineStyle.Stripe, _) => new(60, 12, 2, 55, 60),
-        _ => new(50, 8, 3, irregularity: 60, blend: StoryLineBlend.HardLight),
+        (StoryLineStyle.Stripe, StoryTexturePreset.Subtle) => new(35, 12, 2, 55, 15),
+        (StoryLineStyle.Stripe, StoryTexturePreset.Intense) => new(85, 12, 2, 55, 30),
+        (StoryLineStyle.Stripe, _) => new(60, 12, 2, 55, 20),
+        _ => new(50, 8, 3, irregularity: 20, blend: StoryLineBlend.HardLight),
     };
 }
 
@@ -709,7 +713,8 @@ public sealed class StoryOptions
     {
         get
         {
-            if (TexturePreset == StoryTexturePreset.Off) return StoryTexture.None;
+            // beta.30: em Desligado as linhas ligadas continuam valendo; só os outros efeitos somem
+            if (TexturePreset == StoryTexturePreset.Off && !LinesEnabled) return StoryTexture.None;
             var t = (TexturePreset == StoryTexturePreset.Custom ? CustomTexture : BaseTexture(TexturePreset)) with { };
             t.Lines = LinesEnabled;
             t.LineStyle = LineStyle;

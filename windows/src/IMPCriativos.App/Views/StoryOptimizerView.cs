@@ -273,9 +273,9 @@ public sealed class StoryOptimizerView : Page
             lines.Add(U.Labeled("Estilo", U.Segmented(StoryLabels.Styles, o.LineStyle, st => st.Label(), v => Edit(x => x.SelectLineStyle(v))), 120));
             lines.Add(U.Caption(o.LineStyle.Hint()));
             lines.Add(U.V(6, U.T("Direção"), DirectionPicker(o.LineDirection)));
-            lines.Add(U.Caption("A força e as medidas das linhas vêm do nível escolhido em \"Intensidade das texturas\", logo abaixo. Cada estilo tem os próprios níveis Sutil, Equilibrado e Intenso."));
+            lines.Add(U.Caption("A força e as medidas das linhas vêm do nível escolhido em \"Intensidade das texturas\", logo abaixo. Cada estilo tem os próprios níveis Sutil, Equilibrado e Intenso. As falhas são sorteadas em cada imagem: 10% das linhas em Desligado, 15% no Sutil, 20% no Equilibrado e 30% no Intenso. No Personalizado você escolhe a porcentagem."));
             if (o.TexturePreset == StoryTexturePreset.Off)
-                lines.Add(U.Caption("O nível está em Desligado: escolha Sutil, Equilibrado, Intenso ou Personalizado abaixo para as linhas aparecerem.", Brand.Warning));
+                lines.Add(U.Caption("O nível está em Desligado: só as linhas aparecem, leves e com 10% de falhas. Para tirar as linhas, desligue a chave acima.", Brand.Warning));
         }
         else
         {
@@ -290,8 +290,8 @@ public sealed class StoryOptimizerView : Page
             U.Caption(o.TexturePreset.Hint(), o.TexturePreset == StoryTexturePreset.Intense ? Brand.Warning : null),
         };
         if (o.TexturePreset == StoryTexturePreset.Custom) tex.AddRange(TextureControls(o));
-        else if (o.TexturePreset != StoryTexturePreset.Off) tex.Add(U.Caption(Describe(o.Texture)));
-        if (o.TexturePreset != StoryTexturePreset.Off)
+        else if (o.Texture.IsActive) tex.Add(U.Caption(Describe(o.Texture)));
+        if (o.Texture.IsActive)
             tex.Add(U.Caption("Vale junto com a Intensidade acima. Use \"Inspecionar Antes / Depois\" para dar zoom nas letras antes de processar o lote."));
         U.Add(s, U.Section("Intensidade das texturas", tex.ToArray()), 14);
 
@@ -446,14 +446,14 @@ public sealed class StoryOptimizerView : Page
                 if (o.LineStyle == StoryLineStyle.Tone)
                 {
                     yield return SliderRow("Ângulo", l.Angle, StoryTexture.AngleRange, 1, "{0:0}°", (x, v) => { var c = x.CustomLines; c.Angle = v; x.CustomLines = c; });
-                    yield return U.Caption("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).");
+                    yield return U.Caption("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).");
                 }
                 else
                 {
                     yield return U.Labeled("Mistura", U.Segmented(StoryLabels.Blends, l.Blend, b => b.Label(), v => Edit(x => { var c = x.CustomLines; c.Blend = v; x.CustomLines = c; })));
                     yield return U.Caption("Hard-light: a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.");
                     yield return U.Caption("Overlay: depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.");
-                    yield return U.Caption("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");
+                    yield return U.Caption("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");
                 }
             }
             yield return U.Divider();
@@ -487,7 +487,7 @@ public sealed class StoryOptimizerView : Page
     }
 
     /// <summary>beta.28: legenda do Personalizado das Listras suaves (igual à do Mac).</summary>
-    public const string StripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%).";
+    public const string StripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%).";
 
     /// <summary>Resumo das texturas do preset em uma linha.</summary>
     public static string Describe(StoryTexture t)

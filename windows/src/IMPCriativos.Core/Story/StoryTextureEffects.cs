@@ -132,7 +132,7 @@ public static class StoryTextureEffects
     /// <summary>Quantos px a linha anda dentro do próprio período (0 a <paramref name="room"/>): nunca encosta na vizinha.</summary>
     public static int InkShift(int line, int room, double r, ulong seed)
     {
-        var span = (room + 1) * r;
+        var span = (room + 1) * Wander(r);
         return Math.Min(room, (int)(Hash01(line, -7, seed) * span));
     }
 
@@ -209,9 +209,13 @@ public static class StoryTextureEffects
     public static double SegmentStrength(int line, int segment, double r, ulong seed)
     {
         if (!(r > 0)) return 1;
-        if (Hash01(line, segment, seed) < 0.3 * r) return 0;
+        // beta.30: uma fração r dos trechos some, em lugares sorteados pela semente (antes era 0,3·r)
+        if (Hash01(line, segment, seed) < r) return 0;
         return 1 - r * 0.7 * Hash01(line, segment, seed ^ 0x5DEECE66UL);
     }
+
+    /// <summary>beta.30: quanto do espaço livre a linha usa para sair do lugar: tudo a partir de 50% de irregularidade.</summary>
+    public static double Wander(double r) => Math.Min(1, 2 * r);
 
     /// <summary>Perfil de uma linha no Tom: quanto o brilho muda a <paramref name="d"/> px do centro.</summary>
     public static double ToneProfile(double d, double t)
@@ -261,7 +265,7 @@ public static class StoryTextureEffects
         var amp = Math.Min(Math.Max(p.LineOpacity, 0), 0.6) * balance;
         // quanto cada linha pode andar para o lado sem encostar na vizinha
         var room = Math.Max(0, (s - t - 2) / 2);
-        var maxShift = r * room;
+        var maxShift = Wander(r) * room;
         var reach = t / 2 + 2.3;
         double phaseFwd = cross ? p.LinePhase2 : p.LinePhase;
         var seedFwd = cross ? (p.LineSeed ^ 0x9E3779B97F4A7C15UL) : p.LineSeed;
@@ -418,11 +422,11 @@ public static class StoryTextureEffects
         return outp;
     }
 
-    /// <summary>beta.30: divisa entre as listras <c>i − 1</c> e <c>i</c>, em períodos: anda até ±0,25·r em volta de <c>i</c>.</summary>
+    /// <summary>beta.30: divisa entre as listras <c>i − 1</c> e <c>i</c>, em períodos: anda até ±0,25·Wander(r) em volta de <c>i</c>.</summary>
     public static double StripeEdge(int i, double r, ulong seed)
     {
         var h = Hash01(i, -7, seed);
-        return i + (h * 2 - 1) * 0.25 * r;
+        return i + (h * 2 - 1) * 0.25 * Wander(r);
     }
 
     /// <summary>beta.30: percorre uma linha de pixels guardando a listra atual (as divisas só são recalculadas quando a listra muda).</summary>

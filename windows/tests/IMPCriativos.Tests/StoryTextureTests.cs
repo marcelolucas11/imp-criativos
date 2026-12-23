@@ -64,6 +64,7 @@ public sealed class StoryTextureTests : IDisposable
     public void TexturesAreOffByDefaultAndDoNotChangeOlderValues()
     {
         var off = TextureOptions;
+        off.LinesEnabled = false;
         var on = TextureOptions;
         on.TexturePreset = StoryTexturePreset.Intense;
         Assert.Equal(StoryTexturePreset.Off, off.TexturePreset);
@@ -100,7 +101,7 @@ public sealed class StoryTextureTests : IDisposable
             Assert.Equal(10, s.LineSpacing);
             Assert.Equal(2, s.LineThickness);
             Near(55, s.LineAngle, 3.0001);
-            Near(0.6, s.LineIrregularity, 1e-9);
+            Near(0.15, s.LineIrregularity, 1e-9);
             Assert.True(s.JitterLevel > 0);
             Assert.True(s.JitterLevel <= 0.15 + 1e-9, "serrilhado mínimo");
             Assert.True(s.AberrationDX != 0 || s.AberrationDY != 0);
@@ -225,7 +226,7 @@ public sealed class StoryTextureTests : IDisposable
         t.LineAngle = 5;
         t.LineIrregularity = 300;
         Assert.Equal(30, t.Clamped().LineAngle);
-        Assert.Equal(100, t.Clamped().LineIrregularity);
+        Assert.Equal(80, t.Clamped().LineIrregularity);
         t.LineAngle = 120;
         Assert.Equal(75, t.Clamped().LineAngle);
         var o = TextureOptions;
@@ -672,11 +673,11 @@ public sealed class StoryTextureTests : IDisposable
         }
         int DarkCount(byte[] px) => Enumerable.Range(0, W * H).Count(i => px[i * 4 + 1] < 100);
         var regular = Render(0);
-        var irregular = Render(1);
+        var irregular = Render(0.4);
         Assert.True(DarkCount(irregular) < DarkCount(regular) * 0.85);
         Assert.True(DarkCount(irregular) > DarkCount(regular) / 5);
-        Assert.Equal(Render(1), Render(1));
-        Assert.NotEqual(Render(1, 1), Render(1, 2));
+        Assert.Equal(Render(0.4), Render(0.4));
+        Assert.NotEqual(Render(0.4, 1), Render(0.4, 2));
         Assert.Equal(Render(0, 1), Render(0, 2));
     }
 
@@ -904,15 +905,35 @@ public sealed class StoryTextureTests : IDisposable
         foreach (var style in StoryLabels.Styles)
         {
             o.LineStyle = style;
-            foreach (var level in new[] { StoryTexturePreset.Subtle, StoryTexturePreset.Balanced, StoryTexturePreset.Intense, StoryTexturePreset.Custom })
+            foreach (var (level, percent) in new[] { (StoryTexturePreset.Off, 0.10), (StoryTexturePreset.Subtle, 0.15), (StoryTexturePreset.Balanced, 0.20), (StoryTexturePreset.Intense, 0.30) })
             {
                 o.TexturePreset = level;
                 var p = StoryParams.Sample(o, 9);
-                Assert.True(p.LineIrregularity >= 0.2, $"{style} {level}");
+                Assert.True(p.LineOpacity > 0, "as linhas aparecem em qualquer nível");
+                Near(percent, p.LineIrregularity, 1e-9);
                 Assert.NotEqual(0UL, p.LineSeed);
             }
+            o.TexturePreset = StoryTexturePreset.Custom;
             var cl = o.CustomLines; cl.Irregularity = 0; o.CustomLines = cl;
-            Near(0.2, StoryParams.Sample(o, 9).LineIrregularity, 1e-9);
+            Near(0.05, StoryParams.Sample(o, 9).LineIrregularity, 1e-9);
+        }
+        // Desligado com as linhas ligadas: só elas; com as linhas desligadas, nada
+        o.TexturePreset = StoryTexturePreset.Off;
+        Assert.Equal(0.0, StoryParams.Sample(o, 9).JitterLevel);
+        o.LinesEnabled = false;
+        Assert.False(StoryParams.Sample(o, 9).HasTexture);
+    }
+
+    [Fact]
+    public void ThePercentageIsTheShareOfTheLinesThatFailsAtRandomPlaces()
+    {
+        foreach (var r in new[] { 0.1, 0.3, 0.6 })
+        {
+            bool[] Gaps(ulong seed) => Enumerable.Range(0, 4000).Select(i => StoryTextureEffects.SegmentStrength(i / 40, i % 40, r, seed) == 0).ToArray();
+            var a = Gaps(11);
+            var b = Gaps(12);
+            Near(r, a.Count(x => x) / 4000.0, 0.03);
+            Assert.NotEqual(a, b);
         }
     }
 
@@ -920,8 +941,8 @@ public sealed class StoryTextureTests : IDisposable
     public void RegularLinesSavedByOlderVersionsOpenIrregular()
     {
         var o = Decode("""{"texturePreset":"custom","linesEnabled":true,"lineStyle":"stripe","customInkLines":{"opacityPercent":44,"irregularity":0},"customStripeLines":{"opacityPercent":70,"irregularity":0},"customToneLines":{"irregularity":35}}""");
-        Assert.Equal(60, o.CustomInkLines.Irregularity);
-        Assert.Equal(60, o.CustomStripeLines.Irregularity);
+        Assert.Equal(20, o.CustomInkLines.Irregularity);
+        Assert.Equal(20, o.CustomStripeLines.Irregularity);
         Assert.Equal(35, o.CustomToneLines.Irregularity);
         Assert.Equal(44, o.CustomInkLines.OpacityPercent);
         Assert.Equal(70, o.CustomStripeLines.OpacityPercent);
@@ -945,10 +966,10 @@ public sealed class StoryTextureTests : IDisposable
             }
             int Marked(byte[] px) => Enumerable.Range(0, W * H).Count(i => Math.Abs(px[i * 4 + 1] - 128) > 10);
             var regular = Render(0);
-            var irregular = Render(0.6);
+            var irregular = Render(0.3);
             Assert.True(Marked(irregular) < Marked(regular) * (direction == StoryLineDirection.Cross ? 1 : 0.95), $"há falhas: {style} {direction}");
             Assert.True(Marked(irregular) > Marked(regular) / 3, $"as linhas continuam lá: {style} {direction}");
-            Assert.Equal(irregular, Render(0.6));
+            Assert.Equal(irregular, Render(0.3));
             Assert.NotEqual(Render(0.6, 1), Render(0.6, 2));
             Assert.Equal(Render(0, 1), Render(0, 2));
         }
@@ -961,7 +982,7 @@ public sealed class StoryTextureTests : IDisposable
         for (var i = -50; i < 50; i++)
         {
             var w = StoryTextureEffects.StripeEdge(i + 1, 0.6, 5) - StoryTextureEffects.StripeEdge(i, 0.6, 5);
-            Assert.True(w > 0.69 && w < 1.31);
+            Assert.True(w > 0.499 && w < 1.501);
             widths.Add((int)(w * 20));
         }
         Assert.True(widths.Count > 5);
