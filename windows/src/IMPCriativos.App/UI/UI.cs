@@ -88,6 +88,21 @@ public static class U
         s.Children.Add(c);
     }
 
+    /// <summary>
+    /// Tira da árvore antiga os pedaços fixos de uma tela antes de ela ser redesenhada. Sem isso, o WPF recusa o elemento
+    /// ("already the logical child of another element") e a tela para de atualizar.
+    /// </summary>
+    public static void Detach(params FrameworkElement[] elements)
+    {
+        foreach (var e in elements)
+        {
+            if (e.Parent is Panel p) p.Children.Remove(e);
+            else if (e.Parent is Border b) b.Child = null;
+            else if (e.Parent is ContentControl c) c.Content = null;
+            e.Margin = new Thickness(0);
+        }
+    }
+
     /// <summary>Linha com itens à esquerda e à direita (Spacer no meio).</summary>
     public static DockPanel Row(IEnumerable<UIElement?> left, IEnumerable<UIElement?> right, double spacing = 8)
     {
@@ -255,6 +270,7 @@ public static class U
             IsSnapToTickEnabled = step > 0,
             MinWidth = 200,
             VerticalAlignment = VerticalAlignment.Center,
+            Foreground = Brand.Red,
         };
         s.ValueChanged += (_, e) => onChange(e.NewValue);
         return s;

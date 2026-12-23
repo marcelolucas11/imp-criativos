@@ -16,6 +16,7 @@ Mac e Windows. Aba nova em Criar, no Início, na barra de menus (ou bandeja) e e
 - **Imagem, logo e som:** brilho, contraste, saturação e nitidez; logo ou selo por cima; trilha no lugar do som ou por baixo dele; volume nivelado em −14 LUFS.
 - **Prévia:** antes e depois da capa, do vídeo e do final, área segura da Meta por cima e **Assistir prévia**, que toca o resultado dentro do app.
 - **Saída:** MP4 (H.264 e AAC) em três qualidades, progresso por vídeo, Cancelar sem deixar arquivo pela metade e Baixar Tudo (.ZIP).
+- **Correção no Windows:** no Camuflador, trocar uma opção dava erro e a tela não atualizava até sair da aba e voltar. Os sliders também cabem inteiros em janela estreita e ficaram no vermelho do app.
 - **FFmpeg:** vai junto do app como programa separado (licença GPL, ver `docs/TERCEIROS.md`).
 
 ## [1.0.0-beta.31] — 2026-12-23

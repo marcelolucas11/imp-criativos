@@ -192,6 +192,17 @@ public static class Kit
         return U.V(7, U.T(title), control);
     }
 
+    /// <summary>Nome à esquerda (quebra linha), slider e valor à direita. Cabe também na janela mais estreita.</summary>
+    public static Grid SliderRow(string title, Slider slider, TextBlock value)
+    {
+        slider.MinWidth = 0;
+        slider.Width = 130;
+        value.Width = 92;
+        value.TextAlignment = TextAlignment.Right;
+        value.VerticalAlignment = VerticalAlignment.Center;
+        return FieldRow(title, U.H(6, slider, value));
+    }
+
     /// <summary>Quantidade com − e +.</summary>
     public static StackPanel Counter(int value, int min, int max, Action<int> set)
     {

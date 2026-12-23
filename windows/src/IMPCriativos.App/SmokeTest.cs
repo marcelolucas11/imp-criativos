@@ -231,6 +231,15 @@ public static class SmokeTest
                     window.CurrentPage!.Rerender();
                     await Pump(300);
                     Ok("Camuflador redesenhado depois de trocar uma opção");
+                    Capture(window, Path.Combine(shots, name + ".png"));
+                    batch.Edit(o => o.SelectTexturePreset(StoryTexturePreset.Custom));
+                    window.CurrentPage!.Rerender();
+                    Scroll(window, 0.55);
+                    await Pump(500);
+                    Capture(window, Path.Combine(shots, name + "-sliders.png"));
+                    batch.Edit(o => o.SelectTexturePreset(StoryTexturePreset.Balanced));
+                    Ok($"tela {name} aberta e capturada");
+                    continue;
                 }
                 Capture(window, Path.Combine(shots, name + ".png"));
                 Ok($"tela {name} aberta e capturada");
@@ -368,7 +377,9 @@ public static class SmokeTest
             await Pump(600);
             Check(editor.PreviewAfter != null, "prévia do vídeo desenhada" + (editor.PreviewError != null ? $": {editor.PreviewError}" : ""));
             Capture(window, Path.Combine(shots, "12-editor-de-video.png"));
-            window.CurrentPage!.Rerender();
+            Check(ClickButton(window, "4:5") && editor.Options.Format == VideoFormat.Feed, "clicar em 4:5 troca o formato");
+            await Pump(300);
+            Check(ClickButton(window, "9:16") && editor.Options.Format == VideoFormat.Story, "clicar em 9:16 volta o formato");
             await Pump(400);
             Scroll(window, 0.42);
             await Pump(400);
@@ -380,7 +391,7 @@ public static class SmokeTest
             var player = new VideoPreviewWindow { Owner = window, Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual };
             player.Show();
             await WaitFor(() => editor.ClipPath != null || editor.ClipError != null, 90000);
-            await Pump(1500);
+            await Pump(4000);
             Check(editor.ClipPath != null, "Assistir prévia montou o vídeo" + (editor.ClipError != null ? $": {editor.ClipError}" : ""));
             Capture(player, Path.Combine(shots, "15-assistir-previa.png"));
             player.Close();
@@ -404,6 +415,22 @@ public static class SmokeTest
         {
             Fail($"editor de vídeo: {e}");
         }
+    }
+
+    /// <summary>Clica no botão com este texto (o mesmo caminho de um clique de verdade).</summary>
+    private static bool ClickButton(DependencyObject root, string text)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = VisualTreeHelper.GetChild(root, i);
+            if (c is System.Windows.Controls.Primitives.ToggleButton b && Equals(b.Content, text))
+            {
+                b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                return true;
+            }
+            if (ClickButton(c, text)) return true;
+        }
+        return false;
     }
 
     /// <summary>Rola a tela aberta (0 = topo, 1 = fim).</summary>

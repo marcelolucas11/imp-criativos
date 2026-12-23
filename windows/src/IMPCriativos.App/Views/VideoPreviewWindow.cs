@@ -56,7 +56,7 @@ public sealed class VideoPreviewWindow : Window
             Child = U.V(8, bar, U.Caption("Versão leve, em metade do tamanho. O arquivo final sai com a qualidade escolhida em Saída.")),
         };
         DockPanel.SetDock(bottom, Dock.Bottom);
-        var dock = new DockPanel { LastChildFill = true };
+        var dock = new DockPanel { LastChildFill = true, Background = Brand.Background };
         dock.Children.Add(bottom);
         dock.Children.Add(_center);
         Content = dock;

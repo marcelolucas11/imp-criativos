@@ -50,7 +50,6 @@ public sealed class VideoEditorView : Page
         row.Children.Add(_time);
         U.Add(_moment, U.Caption("Momento"), 0);
         U.Add(_moment, row, 2);
-        _moment.Margin = new Thickness(0, 10, 0, 0);
     }
 
     protected override void Attach()
@@ -74,13 +73,10 @@ public sealed class VideoEditorView : Page
     {
         var o = B.Options;
         _lastStructure = Structure(o);
-        // os pedaços fixos saem da árvore antiga antes de entrar na nova
-        foreach (var c in new FrameworkElement[] { _files, _notice, _run, _previewTop, _moment, _previewBottom }) (c.Parent as Panel)?.Children.Remove(c);
-        if (_run.Parent is Border old) old.Child = null;
+        U.Detach(_files, _notice, _run, _previewTop, _moment, _previewBottom);
         var root = new StackPanel();
         U.Add(root, U.Header("Editor de vídeo",
             $"Até {VideoBatch.MaxItems} vídeos por vez: capa no primeiro frame, vídeo no final, formato, corte, logo, som e limpeza de metadados. Roda no computador, sem internet, sem IA e sem custo."), 0);
-        _files.Margin = _notice.Margin = _moment.Margin = new Thickness(0);
         U.Add(root, _files, 18);
         U.Add(root, _notice, 10);
         var grid = new Grid();
@@ -89,7 +85,6 @@ public sealed class VideoEditorView : Page
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
         _controls = Controls(o);
         grid.Children.Add(_controls);
-        _previewBottom.Margin = new Thickness(0);
         var side = new StackPanel();
         side.Children.Add(_previewTop);
         U.Add(side, _moment, 10);
@@ -221,17 +216,13 @@ public sealed class VideoEditorView : Page
     private UIElement SliderRow(string title, double value, (double Lo, double Hi) range, double step, string format, Action<VideoOptions, double> set)
     {
         var label = U.Caption(Fmt(format, value));
-        label.Width = 110;
-        label.TextAlignment = TextAlignment.Right;
         var s = U.Slider(range.Lo, range.Hi, value, v =>
         {
             v = Math.Round(v, 2);
             label.Text = Fmt(format, v);
             Edit(o => set(o, v), rebuild: false);
         }, step);
-        s.Width = 160;
-        s.MinWidth = 160;
-        return U.Labeled(title, U.H(8, s, label));
+        return Kit.SliderRow(title, s, label);
     }
 
     private CheckBox Toggle(string text, bool value, Action<VideoOptions, bool> set, string? hint = null, Brush? hintColor = null)
@@ -384,7 +375,7 @@ public sealed class VideoEditorView : Page
             rows.Add(DropZone(o.LogoFile == null
                 ? Kit.DropPrompt("Arraste a imagem para cá", "ou clique para escolher · de preferência PNG com fundo transparente", PickLogo, 110)
                 : FileRow(o.LogoFile, Ico.Picture, PickLogo, () => Edit(x => x.LogoFile = null)), Take));
-            rows.Add(U.Labeled("Posição", U.Combo(VideoLabels.All<VideoLogoPlace>(), o.LogoPlace, p => p.Label(), v => Edit(x => x.LogoPlace = v), 220)));
+            rows.Add(U.Labeled("Posição", U.Combo(VideoLabels.All<VideoLogoPlace>(), o.LogoPlace, p => p.Label(), v => Edit(x => x.LogoPlace = v), 180), 90));
             rows.Add(SliderRow("Tamanho", o.LogoSize, VideoOptions.LogoSizeRange, 1, "{0:0}% da largura", (x, v) => x.LogoSize = v));
             rows.Add(SliderRow("Opacidade", o.LogoOpacity, VideoOptions.LogoOpacityRange, 1, "{0:0}%", (x, v) => x.LogoOpacity = v));
             if (o.Format is VideoFormat.Story or VideoFormat.Original)
@@ -431,7 +422,7 @@ public sealed class VideoEditorView : Page
             rows.Add(Kit.Stacked("Quadros por segundo", U.Segmented(VideoLabels.All<VideoRate>(), o.Rate, r => r.Label(), v => Edit(x => x.Rate = v))));
             if (o.Versions > 1) rows.Add(U.Caption($"Cada vídeo sai em {o.Versions} versões, uma por capa. Total: {B.Items.Count * o.Versions} arquivos."));
         }
-        rows.Add(U.Labeled("Nomes", U.Combo(VideoLabels.All<VideoNaming>(), o.Naming, n => n.Label(), v => Edit(x => x.Naming = v), 240), 120));
+        rows.Add(U.Labeled("Nomes", U.Combo(VideoLabels.All<VideoNaming>(), o.Naming, n => n.Label(), v => Edit(x => x.Naming = v), 200), 90));
         var example = U.Caption("");
         void UpdateExample() => example.Text = "Exemplo: " + VideoNames.Base(1, Math.Max(B.Items.Count, 1), B.Options,
             System.IO.Path.GetFileNameWithoutExtension(B.Items.FirstOrDefault()?.Path ?? "criativo"), B.Options.Versions > 1 ? 1 : null) + ".mp4";
@@ -439,24 +430,19 @@ public sealed class VideoEditorView : Page
         if (o.Naming == VideoNaming.Sequential)
         {
             var prefix = U.Field(o.Prefix, v => { Edit(x => x.Prefix = v, rebuild: false); UpdateExample(); }, "video");
-            prefix.Width = 240;
-            rows.Add(U.Labeled("Prefixo", prefix, 120));
+            prefix.Width = 200;
+            rows.Add(U.Labeled("Prefixo", prefix, 90));
         }
         UpdateExample();
         rows.Add(example);
         var folder = B.OutputFolder;
-        rows.Add(U.Row(new UIElement?[]
-        {
-            U.V(2, U.T(folder != null ? System.IO.Path.GetFileName(folder.TrimEnd('\\', '/')) : "Nenhuma pasta escolhida"),
-                folder != null ? U.Caption(folder) : null,
-                U.Caption("Cada lote cria uma pasta videos_data_hora dentro dela.")),
-        }, new UIElement[]
-        {
+        rows.Add(Kit.FieldlessRow(U.V(2, U.T(folder != null ? System.IO.Path.GetFileName(folder.TrimEnd('\\', '/')) : "Nenhuma pasta escolhida"),
+            folder != null ? U.Caption(folder) : null,
+            U.Caption("Cada lote cria uma pasta videos_data_hora dentro dela.")),
             U.Btn("Escolher pasta…", () =>
             {
                 if (Pickers.Folder("Pasta de saída dos vídeos", B.OutputFolder) is string f) { B.SetOutputFolder(f); Rerender(); }
-            }),
-        }));
+            })));
         return U.Section("Saída", rows.ToArray());
     }
 

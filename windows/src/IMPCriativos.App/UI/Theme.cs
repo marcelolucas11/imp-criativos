@@ -19,6 +19,10 @@ public static class Theme
         r["AccentFillColorSecondaryBrush"] = new SolidColorBrush(Color.FromRgb(230, 46, 46));
         r["AccentFillColorTertiaryBrush"] = new SolidColorBrush(Color.FromRgb(205, 41, 41));
         r["AccentTextFillColorPrimaryBrush"] = Brand.Red;
+        // 1.0.0-beta.32: os sliders saíam no azul do sistema
+        foreach (var key in new[] { "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed", "SliderThumbBackground",
+                     "SliderThumbBackgroundPointerOver", "SliderThumbBackgroundPressed" })
+            r[key] = Brand.Red;
 
         var text = new Style(typeof(TextBlock));
         text.Setters.Add(new Setter(TextBlock.FontFamilyProperty, U.Font));
