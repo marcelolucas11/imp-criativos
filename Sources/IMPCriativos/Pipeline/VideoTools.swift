@@ -126,7 +126,9 @@ enum VideoTools {
         if has("moov atom not found") || has("Invalid data found") { return "O arquivo parece incompleto ou corrompido." }
         if has("no decoder found") { return "O vídeo usa um codec que o editor ainda não abre. Converta para H.264." }
         if has("No such file") { return "O arquivo não está mais no lugar." }
-        let last = error.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty } ?? "sem detalhes"
+        // as últimas linhas costumam só repetir que falhou; a causa vem antes delas
+        let last = error.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty && !$0.hasPrefix("Error opening output") && !$0.hasPrefix("Conversion failed") } ?? "sem detalhes"
         return "Não consegui processar o vídeo: " + String(last.prefix(200))
     }
 

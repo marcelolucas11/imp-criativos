@@ -153,7 +153,7 @@ public class VideoRenderTests : IDisposable
     /// <summary>Cor média de cada quadro (R, G, B).</summary>
     private static async Task<List<(int R, int G, int B)>> Frames(string file)
     {
-        var raw = await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-i", file, "-map", "0:v", "-vf", "scale=1:1:in_color_matrix=bt709,format=rgb24", "-f", "rawvideo", "pipe:1" });
+        var raw = await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-i", file, "-map", "0:v", "-vf", "scale=1:1:in_color_matrix=bt709,format=rgb24", "-c:v", "rawvideo", "-f", "image2pipe", "pipe:1" });
         return Enumerable.Range(0, raw.Length / 3).Select(i => ((int)raw[i * 3], (int)raw[i * 3 + 1], (int)raw[i * 3 + 2])).ToList();
     }
 

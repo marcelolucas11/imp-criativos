@@ -105,7 +105,7 @@ final class VideoTests: XCTestCase {
 
     /// Cor de cada quadro, pelo nome.
     private func frames(_ file: String) async throws -> [String] {
-        let raw = [UInt8](try await VideoTools.run("ffmpeg", ["-v", "error", "-i", file, "-map", "0:v", "-vf", "scale=1:1:in_color_matrix=bt709,format=rgb24", "-f", "rawvideo", "pipe:1"]))
+        let raw = [UInt8](try await VideoTools.run("ffmpeg", ["-v", "error", "-i", file, "-map", "0:v", "-vf", "scale=1:1:in_color_matrix=bt709,format=rgb24", "-c:v", "rawvideo", "-f", "image2pipe", "pipe:1"]))
         return stride(from: 0, to: raw.count - 2, by: 3).map { i in
             let (r, g, b) = (raw[i], raw[i + 1], raw[i + 2])
             if r > 170, g < 90, b < 90 { return "vermelho" }

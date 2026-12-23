@@ -74,7 +74,9 @@ public static class VideoTools
             return "O arquivo parece incompleto ou corrompido.";
         if (error.Contains("no decoder found", StringComparison.OrdinalIgnoreCase)) return "O vídeo usa um codec que o editor ainda não abre. Converta para H.264.";
         if (error.Contains("No such file", StringComparison.OrdinalIgnoreCase)) return "O arquivo não está mais no lugar.";
-        var last = error.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "sem detalhes";
+        // as últimas linhas costumam só repetir que falhou; a causa vem antes delas
+        var last = error.Split('\n').Select(l => l.Trim())
+            .LastOrDefault(l => l.Length > 0 && !l.StartsWith("Error opening output", StringComparison.Ordinal) && !l.StartsWith("Conversion failed", StringComparison.Ordinal)) ?? "sem detalhes";
         return "Não consegui processar o vídeo: " + (last.Length > 200 ? last[..200] : last);
     }
 
