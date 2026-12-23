@@ -44,6 +44,7 @@ public sealed class StoryOptimizerView : Page
     {
         var o = B.Options;
         _lastStructure = Structure(o);
+        U.Detach(_files, _notice, _preview, _run);
         var root = new StackPanel();
         U.Add(root, U.Header("Camuflador",
             $"Até {StoryBatch.MaxItems} imagens por vez em 1080×1920 (Stories 9:16), com variações, linhas e texturas. Roda no computador, sem internet, sem IA e sem custo."), 0);
@@ -159,16 +160,12 @@ public sealed class StoryOptimizerView : Page
     private UIElement SliderRow(string title, double value, (double Lo, double Hi) range, double step, string format, Action<StoryOptions, double> set)
     {
         var label = U.Caption(Fmt(format, value));
-        label.Width = 110;
-        label.TextAlignment = TextAlignment.Right;
         var s = U.Slider(range.Lo, range.Hi, value, v =>
         {
             label.Text = Fmt(format, v);
             Edit(o => set(o, v), rebuild: false);
         }, step);
-        s.Width = 160;
-        s.MinWidth = 160;
-        return U.Labeled(title, U.H(8, s, label));
+        return Kit.SliderRow(title, s, label);
     }
 
     private CheckBox Toggle(string text, bool value, Action<StoryOptions, bool> set, Brush? hintColor = null, string? hint = null)

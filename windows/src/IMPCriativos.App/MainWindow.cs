@@ -49,11 +49,12 @@ public sealed class MainWindow : Window
         grid.Children.Add(_content);
         Content = grid;
 
-        // atalhos: ⌘ vira Ctrl (⌘, ⌘N, ⇧⌘L, ⇧⌘O)
+        // atalhos: ⌘ vira Ctrl (⌘, ⌘N, ⇧⌘L, ⇧⌘O, ⇧⌘E)
         InputBindings.Add(new KeyBinding(new Relay(() => _model.Selection = new SidebarItem.Settings()), Key.OemComma, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new Relay(() => _model.Selection = new SidebarItem.NewJob()), Key.N, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new Relay(() => _model.Selection = new SidebarItem.CleanOnly()), Key.L, ModifierKeys.Control | ModifierKeys.Shift));
         InputBindings.Add(new KeyBinding(new Relay(() => _model.Selection = new SidebarItem.StoryOptimizer()), Key.O, ModifierKeys.Control | ModifierKeys.Shift));
+        InputBindings.Add(new KeyBinding(new Relay(() => _model.Selection = new SidebarItem.VideoEditor()), Key.E, ModifierKeys.Control | ModifierKeys.Shift));
 
         _model.SelectionChanged += OnSelection;
         _model.Changed += RenderSidebar;
@@ -82,11 +83,15 @@ public sealed class MainWindow : Window
         SidebarItem.NewJob => NewJobPage,
         SidebarItem.CleanOnly => CleanPage,
         SidebarItem.StoryOptimizer => new StoryOptimizerView(),
+        SidebarItem.VideoEditor => new VideoEditorView(),
         SidebarItem.JobItem j => new JobDetailView(j.Id),
         SidebarItem.Logs => new LogsView(),
         SidebarItem.Settings s => new SettingsView(s.Tab),
         _ => new HomeView(),
     };
+
+    /// <summary>Tela aberta agora (exposto para o teste de fumaça).</summary>
+    public Page? CurrentPage => _page;
 
     private void ShowPage(SidebarItem item)
     {
@@ -113,6 +118,7 @@ public sealed class MainWindow : Window
         AddItem(Ico.Batch, "Novo lote", new SidebarItem.NewJob());
         AddItem(Ico.Eraser, "Limpar logo", new SidebarItem.CleanOnly());
         AddItem(Ico.Mask, "Camuflador", new SidebarItem.StoryOptimizer());
+        AddItem(Ico.Video, "Editor de vídeo", new SidebarItem.VideoEditor());
         AddSection("App");
         AddItem(Ico.History, "Histórico", new SidebarItem.Logs(), unseen > 0 ? $"{unseen}" : null);
         AddItem(Ico.Settings, "Configurações", new SidebarItem.Settings(), _model.Updater.AvailableRelease != null ? "1" : null);
@@ -193,6 +199,7 @@ public sealed class MainWindow : Window
         SidebarItem.NewJob => "Novo lote",
         SidebarItem.CleanOnly => "Limpar logo",
         SidebarItem.StoryOptimizer => "Camuflador",
+        SidebarItem.VideoEditor => "Editor de vídeo",
         SidebarItem.Logs => "Histórico",
         SidebarItem.Settings => "Configurações",
         SidebarItem.JobItem j => _model.Jobs.Jobs.FirstOrDefault(x => x.Id == j.Id)?.Name ?? "Lote",

@@ -38,6 +38,8 @@ struct HomeView: View {
                                text: "Só tira o logo e os dados da empresa, sem criar variações.", action: { model.selection = .cleanOnly })
                     ActionCard(symbol: "theatermasks", title: "Camuflador",
                                text: "Prepara até 100 imagens para Stories com linhas e texturas. Sem IA e sem custo.", action: { model.selection = .storyOptimizer })
+                    ActionCard(symbol: "film", title: "Editor de vídeo",
+                               text: "Capa, vídeo no final, formato e limpeza em até 50 vídeos. Sem IA e sem custo.", action: { model.selection = .videoEditor })
                 }
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -67,7 +69,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Primeiros passos").font(.system(size: 16, weight: .semibold))
                 FirstStep(done: !model.missingKeys, title: "Cole uma chave de API",
-                          text: "Gemini ou OpenAI. O Camuflador funciona sem chave.", button: "Configurar") { model.openSettings(.ai) }
+                          text: "Gemini ou OpenAI. O Camuflador e o Editor de vídeo funcionam sem chave.", button: "Configurar") { model.openSettings(.ai) }
                 Divider()
                 FirstStep(done: !jobs.jobs.isEmpty, title: "Monte o primeiro lote",
                           text: "Arraste os criativos e escolha os prompts de variação.", button: "Novo lote") { model.selection = .newJob }
@@ -101,7 +103,7 @@ private struct FirstStep: View {
     }
 }
 
-/// Cartão grande de uma das três funções do app.
+/// Cartão grande de uma das funções do app.
 struct ActionCard: View {
     let symbol: String
     let title: String

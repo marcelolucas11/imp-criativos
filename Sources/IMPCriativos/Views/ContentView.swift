@@ -14,6 +14,7 @@ struct ContentView: View {
                     NavigationLink(value: SidebarItem.newJob) { Label("Novo lote", systemImage: "plus.square.on.square") }
                     NavigationLink(value: SidebarItem.cleanOnly) { Label("Limpar logo", systemImage: "eraser") }
                     NavigationLink(value: SidebarItem.storyOptimizer) { Label("Camuflador", systemImage: "theatermasks") }
+                    NavigationLink(value: SidebarItem.videoEditor) { Label("Editor de vídeo", systemImage: "film") }
                 }
                 Section("App") {
                     NavigationLink(value: SidebarItem.logs) {
@@ -46,6 +47,7 @@ struct ContentView: View {
                 case .newJob: NewJobView().id("novo-lote")
                 case .cleanOnly: NewJobView(cleanOnly: true).id("limpar-logo")
                 case .storyOptimizer: StoryOptimizerView()
+                case .videoEditor: VideoEditorView()
                 case let .job(id): JobDetailView(jobID: id)
                 case .logs: LogsView()
                 case .settings: SettingsView()

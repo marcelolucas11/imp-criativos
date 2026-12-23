@@ -30,17 +30,18 @@ public sealed class HomeView : Page
                 new UIElement[] { U.Btn("Ver atualização", () => Model.Selection = new SidebarItem.Settings(SettingsTab.Updates)) }, 12)), 20);
         }
 
-        var actions = new UniformGrid3();
+        var actions = new UniformGrid3(4);
         actions.Add(Action(Ico.Batch, "Novo lote", "Limpa os criativos e cria variações de cada um com IA.", new SidebarItem.NewJob()));
         actions.Add(Action(Ico.Eraser, "Limpar logo", "Só tira o logo e os dados da empresa, sem criar variações.", new SidebarItem.CleanOnly()));
         actions.Add(Action(Ico.Mask, "Camuflador", "Prepara até 100 imagens para Stories com linhas e texturas. Sem IA e sem custo.", new SidebarItem.StoryOptimizer()));
+        actions.Add(Action(Ico.Video, "Editor de vídeo", "Capa, vídeo no final, formato e limpeza em até 50 vídeos. Sem IA e sem custo.", new SidebarItem.VideoEditor()));
         U.Add(root, actions.Panel, 20);
 
         // primeiros passos: somem depois da chave, do primeiro lote e do primeiro download
         if (Model.MissingKeys || jobs.Count == 0 || !exported)
         {
             U.Add(root, U.Card(U.V(12, U.T("Primeiros passos", 16, bold: true),
-                Step(!Model.MissingKeys, "Cole uma chave de API", "Gemini ou OpenAI. O Camuflador funciona sem chave.",
+                Step(!Model.MissingKeys, "Cole uma chave de API", "Gemini ou OpenAI. O Camuflador e o Editor de vídeo funcionam sem chave.",
                     U.Btn("Configurar", () => Model.Selection = new SidebarItem.Settings(SettingsTab.Ai))),
                 U.Divider(),
                 Step(jobs.Count > 0, "Monte o primeiro lote", "Arraste os criativos e escolha os prompts de variação.",
@@ -133,7 +134,7 @@ public sealed class HomeView : Page
     }
 }
 
-/// <summary>Três colunas iguais (os quadros de números do Início).</summary>
+/// <summary>Colunas iguais (os cartões e os quadros de números do Início).</summary>
 public sealed class UniformGrid3
 {
     public Grid Panel { get; } = new();

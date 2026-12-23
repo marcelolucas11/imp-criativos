@@ -50,6 +50,113 @@ put("forbidden.normalize", ForbiddenTerms.normalize("Ação — ＡＢＣ @Marca
 // 1.0.0-beta.31: tutorial da aba Como usar
 put("guia", HelpGuide.plainText)
 
+// 1.0.0-beta.32: Editor de vídeo (os mesmos casos de windows/tests/IMPCriativos.Tests/VideoParity.cs)
+func lines(_ a: [String]) -> String { a.joined(separator: "\n") }
+do {
+    var vertical = VideoInfo()
+    vertical.width = 720; vertical.height = 1280; vertical.fps = 29.98; vertical.duration = 12.34; vertical.videoCodec = "h264"
+    vertical.audioIndex = 1; vertical.audioCodec = "aac"; vertical.matrix = "bt709"; vertical.bytes = 9_876_543
+    var wide = VideoInfo()
+    wide.width = 1920; wide.height = 1080; wide.fps = 23.976; wide.duration = 40; wide.videoIndex = 1; wide.videoCodec = "hevc"
+    wide.matrix = "bt2020nc"; wide.transfer = "arib-std-b67"; wide.bytes = 123_456_789
+    var small = VideoInfo()
+    small.width = 426; small.height = 240; small.fps = 12.5; small.duration = 7.77; small.videoCodec = "vp9"; small.audioIndex = 1; small.audioCodec = "opus"
+    var full = VideoOptions()
+    full.coverEnabled = true; full.coverFiles = ["/c1.png", "/c2.png"]; full.endEnabled = true; full.endFile = "/f.mp4"
+    full.logoEnabled = true; full.logoFile = "/l.png"; full.sound = .mix; full.musicFile = "/t.mp3"; full.levelSound = true
+    full.brightness = 7; full.contrast = -12; full.saturation = 5; full.sharpen = true; full.trimStart = 0.7; full.trimEnd = 1.3; full.speed = 1.15
+    for (name, info) in [("vertical", vertical), ("largo", wide), ("pequeno", small)] {
+        var s = VideoSources()
+        s.main = "/m.mp4"; s.info = info; s.cover = "/c1.png"; s.coverSize = .init(w: 1200, h: 1500); s.end = "/f.mp4"
+        var last = vertical
+        last.duration = 3.21
+        s.endInfo = last; s.logo = "/l.png"; s.music = "/t.mp3"
+        for format in VideoFormat.allCases {
+            for fit in VideoFit.allCases {
+                for join in VideoJoin.allCases {
+                    var x = full
+                    x.format = format; x.fit = fit; x.join = join; x.backColor = RGBColor(r: 0.2, g: 0.4, b: 1)
+                    x.coverTime = join == .fade ? .one : .frame
+                    let key = "\(name).\(format.rawValue).\(fit.rawValue).\(join.rawValue)"
+                    put("video.args.\(key)", lines(try VideoPlan.render(x, s, to: "/o.mp4")))
+                    put("video.resumo.\(key)", try VideoPlan.describe(x, s) + "\n" + lines(try VideoPlan.notes(x, s)))
+                }
+            }
+        }
+        for place in VideoLogoPlace.allCases {
+            var x = VideoOptions()
+            x.logoEnabled = true; x.logoPlace = place; x.logoSafe = place != .top; x.logoOpacity = 55; x.logoSize = 33
+            put("video.logo.\(name).\(place.rawValue)", lines(VideoPlan.resultFrame(.main, x, s, time: 1.5)))
+        }
+        for sound in VideoSound.allCases {
+            for quality in VideoQuality.allCases {
+                var x = VideoOptions()
+                x.sound = sound; x.quality = quality; x.cleanMetadata = quality != .high; x.limit = .s15; x.rate = quality == .light ? .fps30 : .keep
+                var plain = VideoSources()
+                plain.main = "/m.mp4"; plain.info = info; plain.music = "/t.mp3"; plain.end = quality == .high ? "/e.png" : nil; plain.endSize = .init(w: 800, h: 600)
+                put("video.som.\(name).\(sound.rawValue).\(quality.rawValue)", lines(try VideoPlan.render(x, plain, to: "/o.mp4", preview: quality == .standard)))
+            }
+        }
+        put("video.limpar.\(name)", lines(try VideoPlan.clean(info, input: "/m.mp4", to: "/o")))
+        put("video.origem.\(name)", lines(VideoPlan.sourceFrame(info, input: "/m.mp4", time: 100, maxSide: 240)))
+        put("video.quadros.\(name)", lines(VideoPlan.resultFrame(.cover, full, s, time: 0)) + "\n--\n" + lines(VideoPlan.resultFrame(.end, full, s, time: 0.5)))
+        put("video.capa.\(name)", lines(VideoPlan.coverImage(full, s, to: "/o.jpg")))
+        var only = VideoOptions()
+        only.mode = .clean
+        put("video.dados.\(name)", VideoPlan.describe(info) + "\n" + (try VideoPlan.describe(only, s)))
+    }
+    func named(_ change: (inout VideoOptions) -> Void) -> VideoOptions {
+        var x = VideoOptions()
+        change(&x)
+        return x
+    }
+    put("video.nomes", lines([
+        VideoNames.base(index: 7, total: 20, options: named { $0.prefix = " Promoção de Verão! " }, original: "x", cover: nil),
+        VideoNames.base(index: 7, total: 2000, options: named { $0.prefix = "" }, original: "x", cover: 3),
+        VideoNames.base(index: 1, total: 1, options: named { $0.naming = .original }, original: "Vídeo (final) 02", cover: 2),
+        VideoNames.base(index: 1, total: 1, options: named { $0.naming = .original }, original: "日本", cover: nil),
+    ]))
+    var texts = [VideoLabels.coverHint, VideoLabels.coverImageHint, VideoLabels.endHint, VideoLabels.logoHint, VideoLabels.logoSafeHint, VideoLabels.limitHint,
+                 VideoLabels.levelHint, VideoLabels.cleanOnHint, VideoLabels.cleanOffHint, VideoLabels.safeAreaHint]
+    texts += VideoMode.allCases.flatMap { [$0.label, $0.hint] }
+    texts += VideoFormat.allCases.flatMap { [$0.label, $0.hint] }
+    texts += VideoFit.allCases.flatMap { [$0.label, $0.hint] }
+    texts += VideoCoverTime.allCases.map(\.label)
+    texts += VideoCoverUse.allCases.flatMap { [$0.label, $0.hint] }
+    texts += VideoJoin.allCases.map(\.label)
+    texts += VideoLimit.allCases.map(\.label)
+    texts += VideoLogoPlace.allCases.map(\.label)
+    texts += VideoSound.allCases.flatMap { [$0.label, $0.hint] }
+    texts += VideoQuality.allCases.flatMap { [$0.label, $0.hint] }
+    texts += VideoRate.allCases.map(\.label)
+    texts += VideoNaming.allCases.map(\.label)
+    put("video.textos", lines(texts))
+    func failure(_ change: (inout VideoOptions, inout VideoSources) -> Void) -> String {
+        var x = VideoOptions()
+        var s = VideoSources()
+        s.main = "/m.mp4"
+        s.info = vertical
+        change(&x, &s)
+        do {
+            _ = try VideoPlan.plan(x, s)
+            return "sem erro"
+        } catch { return error.localizedDescription }
+    }
+    var av1 = vertical
+    av1.videoCodec = "av1"
+    var problems = [
+        failure { x, _ in x.trimStart = 9; x.trimEnd = 9 },
+        failure { x, s in x.limit = .s30; s.end = "/f.mp4"; s.endInfo = wide },
+        failure { _, s in s.info = VideoInfo() },
+        VideoPlan.problem(av1, .edit) ?? "",
+    ]
+    problems += ["No space left on device", "x: Permission denied", "moov atom not found", "no decoder found for: av1", "No such file or directory", "a\nfalha estranha\n"].map(VideoTools.explain)
+    put("video.erros", lines(problems))
+    put("video.falta", lines([named { $0.coverEnabled = true }, named { $0.endEnabled = true }, named { $0.logoEnabled = true }, named { $0.sound = .replace }].map { $0.missing ?? "" }))
+} catch {
+    fatalError("paridade do Editor de vídeo: \(error)")
+}
+
 // sorteio do Camuflador
 var cases: [(String, StoryOptions)] = []
 for i in StoryIntensity.allCases {

@@ -100,6 +100,36 @@ enum Pickers {
         return panel.runModal() == .OK ? panel.urls : []
     }
 
+    /// 1.0.0-beta.32: vídeos (ou pastas) de uma vez, para o Editor de vídeo.
+    @MainActor
+    static func videos(title: String) -> [URL] {
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.prompt = "Adicionar"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = types(Paths.videoExtensions)
+        return panel.runModal() == .OK ? panel.urls : []
+    }
+
+    /// Um arquivo de qualquer um dos tipos (capa, final, logo e trilha do Editor de vídeo).
+    @MainActor
+    static func file(title: String, extensions: Set<String>) -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.prompt = "Escolher"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = types(extensions)
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private static func types(_ extensions: Set<String>) -> [UTType] {
+        extensions.sorted().compactMap { UTType(filenameExtension: $0) }
+    }
+
     @MainActor
     static func saveFile(title: String, name: String) -> URL? {
         let panel = NSSavePanel()

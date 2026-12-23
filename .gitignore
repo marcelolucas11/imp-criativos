@@ -21,6 +21,9 @@ dmg/
 Vendor/libjpeg-turbo/
 Vendor/CTurboJPEG/turbojpeg.h
 
+# FFmpeg compilado por scripts/build_ffmpeg.sh (1.0.0-beta.32; o do Windows fica em windows/vendor/)
+Vendor/ffmpeg/
+
 # 1.0.0-beta.27: versão Windows (compilação e libjpeg-turbo gerada por scripts/build_libjpeg_turbo_windows.ps1)
 windows/vendor/
 windows/**/bin/

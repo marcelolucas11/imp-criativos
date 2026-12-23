@@ -110,6 +110,7 @@ public sealed class SettingsView : Page
     {
         HelpTopic.KindOf.Key => Ico.Key,
         HelpTopic.KindOf.Batch => Ico.Batch,
+        HelpTopic.KindOf.Video => Ico.Video,
         HelpTopic.KindOf.Prompts => Ico.Edit,
         HelpTopic.KindOf.Clean => Ico.Eraser,
         HelpTopic.KindOf.Stories => Ico.Mask,

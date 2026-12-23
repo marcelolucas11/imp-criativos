@@ -1224,8 +1224,8 @@ public sealed record StoryParams
 
 public static class StoryNames
 {
-    /// <summary>Prefixo seguro para nome de arquivo (sem acento, espaço ou símbolo). Vazio vira "story".</summary>
-    public static string CleanPrefix(string s)
+    /// <summary>Prefixo seguro para nome de arquivo (sem acento, espaço ou símbolo). Vazio vira "story" (no Editor de vídeo, "video").</summary>
+    public static string CleanPrefix(string s, string fallback = "story")
     {
         var folded = Storage.Paths.FoldDiacritics(s).ToLowerInvariant();
         var sb = new StringBuilder();
@@ -1237,7 +1237,7 @@ public static class StoryNames
         var o = sb.ToString();
         while (o.Contains("__")) o = o.Replace("__", "_");
         o = o.Trim('_', '-');
-        return o.Length == 0 ? "story" : o[..Math.Min(40, o.Length)];
+        return o.Length == 0 ? fallback : o[..Math.Min(40, o.Length)];
     }
 
     /// <summary>story_001_a8f3k.jpg (ou story_001.jpg). Com várias versões por imagem: story_001_v2_a8f3k.jpg.</summary>

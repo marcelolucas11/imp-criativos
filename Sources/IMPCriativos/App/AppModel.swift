@@ -8,6 +8,8 @@ enum SidebarItem: Hashable {
     case cleanOnly
     /// 1.0.0-beta.21: Camuflador (Stories 9:16; até a beta.30, "Otimizador em Lote"), 100% local, sem IA.
     case storyOptimizer
+    /// 1.0.0-beta.32: Editor de vídeo, 100% local, sem IA.
+    case videoEditor
     case job(UUID)
     case logs
     case settings

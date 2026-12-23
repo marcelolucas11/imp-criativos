@@ -58,14 +58,21 @@ public static class Paths
 
     public static string Ext(string path) => Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
 
-    public static List<string> ListImages(string folder)
+    /// <summary>1.0.0-beta.32: vídeos aceitos no Editor de vídeo.</summary>
+    public static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { "mp4", "mov", "m4v", "webm", "mkv", "avi" };
+
+    public static List<string> ListImages(string folder) => ListFiles(folder, ImageExtensions);
+    public static List<string> ListVideos(string folder) => ListFiles(folder, VideoExtensions);
+
+    private static List<string> ListFiles(string folder, HashSet<string> extensions)
     {
         try
         {
             return Directory.EnumerateFiles(folder)
                 .Where(f => !Path.GetFileName(f).StartsWith('.'))
                 .Where(f => (File.GetAttributes(f) & FileAttributes.Hidden) == 0)
-                .Where(f => ImageExtensions.Contains(Ext(f)))
+                .Where(f => extensions.Contains(Ext(f)))
                 .OrderBy(f => Path.GetFileName(f), NaturalComparer.Instance)
                 .ToList();
         }

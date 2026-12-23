@@ -9,6 +9,7 @@ using IMPCriativos.Core.Providers;
 using IMPCriativos.Core.Storage;
 using IMPCriativos.Core.Story;
 using IMPCriativos.Core.Updates;
+using IMPCriativos.Core.Video;
 
 namespace IMPCriativos.App;
 
@@ -105,9 +106,12 @@ public sealed class App : Application
     public bool Quit()
     {
         var model = AppModel.Shared;
-        if (!SkipQuitConfirmation && model.Runner.HasActiveWork)
+        var video = VideoBatch.Shared.Running;
+        if (!SkipQuitConfirmation && (model.Runner.HasActiveWork || video))
         {
-            const string text = "Se sair agora, o lote para e é retomado de onde parou na próxima vez que você abrir o IMP Criativos.";
+            var text = video
+                ? "Se sair agora, os vídeos que faltam não são gravados. Os que já ficaram prontos continuam na pasta."
+                : "Se sair agora, o lote para e é retomado de onde parou na próxima vez que você abrir o IMP Criativos.";
             const string title = "Há um lote em andamento";
             var r = Main != null
                 ? MessageBox.Show(Main, text, title, MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel)
@@ -117,6 +121,7 @@ public sealed class App : Application
         Quitting = true;
         // os passos interrompidos voltam para "pendente" na próxima abertura (o job.json é salvo a cada passo)
         _ = model.Runner.WaitIdle(TimeSpan.FromSeconds(3));
+        VideoBatch.Shared.StopForQuit();
         Tray?.Dispose();
         Main?.Close();
         Shutdown();

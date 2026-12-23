@@ -18,7 +18,7 @@ public static class Ico
         ArrowRight = "\uE72A", Eye = "\uE7B3", Money = "\uE8C7", Drop = "\uE898", Sliders = "\uE9E9", Tip = "\uEA80", Folder = "\uE8B7",
         Help = "\uE897", Keyboard = "\uE765", List = "\uE8FD", Warning = "\uE7BA", Circle = "\uEA3A", Done = "\uE930", Import = "\uE8B5",
         Export = "\uE72D", Dice = "\uE8B1", Close = "\uE711", Zip = "\uE7B8", Pause = "\uE769", Up = "\uE70E", Copy = "\uE8C8", Error = "\uEA39",
-        Clock = "\uE823", Hourglass = "\uE916", Shield = "\uEA18", Chat = "\uE8BD", Info = "\uE946", Swap = "\uE8AB", More = "\uE712";
+        Clock = "\uE823", Hourglass = "\uE916", Shield = "\uEA18", Chat = "\uE8BD", Info = "\uE946", Swap = "\uE8AB", More = "\uE712", Video = "\uE714", Picture = "\uE91B", Music = "\uE8D6";
 
     /// <summary>Símbolos usados nos textos do código → ícone da fonte (o desenho fica igual em todas as telas).</summary>
     private static readonly Dictionary<string, string> Map = new()
@@ -190,6 +190,17 @@ public static class Kit
     {
         control.HorizontalAlignment = HorizontalAlignment.Left;
         return U.V(7, U.T(title), control);
+    }
+
+    /// <summary>Nome à esquerda (quebra linha), slider e valor à direita. Cabe também na janela mais estreita.</summary>
+    public static Grid SliderRow(string title, Slider slider, TextBlock value)
+    {
+        slider.MinWidth = 0;
+        slider.Width = 130;
+        value.Width = 92;
+        value.TextAlignment = TextAlignment.Right;
+        value.VerticalAlignment = VerticalAlignment.Center;
+        return FieldRow(title, U.H(6, slider, value));
     }
 
     /// <summary>Quantidade com − e +.</summary>

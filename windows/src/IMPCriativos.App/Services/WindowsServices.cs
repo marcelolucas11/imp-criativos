@@ -201,6 +201,18 @@ public static class Pickers
         return d.ShowDialog() == true ? d.FileNames : Array.Empty<string>();
     }
 
+    /// <summary>1.0.0-beta.32: vários vídeos de uma vez, para o Editor de vídeo.</summary>
+    public static string[] Videos(string title)
+    {
+        var d = new OpenFileDialog
+        {
+            Title = title,
+            Multiselect = true,
+            Filter = "Vídeos (MP4, MOV, M4V, WebM, MKV, AVI)|*.mp4;*.mov;*.m4v;*.webm;*.mkv;*.avi|Todos os arquivos|*.*",
+        };
+        return d.ShowDialog() == true ? d.FileNames : Array.Empty<string>();
+    }
+
     public static string? SaveFile(string title, string name, string filter)
     {
         var d = new SaveFileDialog { Title = title, FileName = name, Filter = filter };

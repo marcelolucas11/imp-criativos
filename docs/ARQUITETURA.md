@@ -35,6 +35,33 @@ Pasta de criativos
   sem custo). A análise continua, mas **não** limpa sozinha: marca encontrada vira só alerta na revisão.
   "Refazer" na limpeza de uma imagem (`forceClean`) limpa de verdade aquela imagem. Chaves exigidas: variações e análise.
 
+## Editor de vídeo — beta.32
+
+Aba independente dos lotes de IA (`SidebarItem.videoEditor` → `VideoEditorView`), no mesmo desenho do Camuflador. Só um resumo vai para o Histórico.
+
+| Arquivo | Papel |
+|---|---|
+| `Pipeline/VideoOptions.swift` | Opções (salvas em `videoEditor.options`, leitura tolerante), textos da tela e `VideoInfo` (leitura do `ffprobe`) |
+| `Pipeline/VideoPlan.swift` | Puro: opções + dados do vídeo → argumentos do FFmpeg. Linha do tempo em quadros (`Timeline`), filtros, quadro solto da prévia, Só limpar, avisos e nomes |
+| `Pipeline/VideoTools.swift` | Acha e roda `ffmpeg`/`ffprobe` (`Contents/MacOS`), progresso (`-progress`), cancelar mata o processo, arquivo `.parcial` até dar certo, erros em português |
+| `Pipeline/VideoBatch.swift` | Estado único (`VideoBatch.shared`): lista (máx. 50), leitura de dados e miniaturas (3 por vez), fila (2 por vez), prévia, ZIP |
+| `Views/VideoEditorView.swift`, `Views/VideoPreviewSheet.swift` | Tela e player da prévia (AVKit) |
+
+**Como um vídeo é montado:** capa, principal e final passam, cada um, para o mesmo tamanho, FPS constante, `yuv420p` BT.709 e som 48 kHz estéreo, com a duração contada em quadros
+(`trim=end_frame`, `atrim`). Só depois são emendados (`concat`, `xfade` ou `fade`). Depois da emenda, os quadros são renumerados com `settb` + `setpts=N`: um `fps` nesse ponto comia o último quadro.
+
+- **Cor:** vídeo HD sem marcação é lido como BT.709 e os menores como BT.601. HDR (HLG/PQ) passa para SDR pelo `scale` do FFmpeg 8.
+- **Limpeza:** `-map_metadata -1`, `-map_chapters -1`, `+bitexact` e `filter_units=remove_types=6` (tira as mensagens SEI, onde a x264 escreve as opções usadas).
+- **Só limpar:** `-c copy`; MP4 quando os codecs cabem nele, senão WebM, MOV ou MKV.
+- **Imagens de apoio** (capa, logo, final em imagem) viram PNG com a rotação aplicada numa pasta temporária, apagada ao sair.
+
+**FFmpeg:** `scripts/build_ffmpeg.sh` compila as versões fixas (SHA-256 conferido) só com os componentes usados: `macos-arm64` no job do Mac, `win-x64` por compilação cruzada no job `ffmpeg-windows` (Ubuntu, mingw-w64)
+e `linux-x64` para os testes. Tudo com cache. Licença: ver `docs/TERCEIROS.md`.
+
+**Fora de propósito:** o editor não tem ruído sorteado, distorção de voz ou texto nem nada feito para escapar da análise da Meta.
+
+**Testes:** `VideoTests` (Mac) e `VideoPlanTests`/`VideoRenderTests` (Windows e Linux) fabricam vídeos e conferem quadro a quadro; a paridade compara 346 saídas do `VideoPlan` e dos textos; as capturas do CI montam a prévia e processam um lote.
+
 ## Camuflador (Stories 9:16; até a beta.30, "Otimizador em Lote") — beta.21
 
 Aba independente dos lotes de IA (`SidebarItem.storyOptimizer` → `StoryOptimizerView`). Não cria `Job`, não usa provedor de IA,
@@ -330,7 +357,7 @@ Vídeos · espanhol · Macs Intel · Windows ARM · envio direto para a Meta · 
 
 ## Interface — beta.31
 
-- **Menu lateral:** Início; Criar (Novo lote, Limpar logo, Camuflador); App (Histórico, Configurações); Lotes.
+- **Menu lateral:** Início; Criar (Novo lote, Limpar logo, Camuflador, Editor de vídeo); App (Histórico, Configurações); Lotes.
 - **Peças comuns:** `Views/DesignKit.swift` no Mac e `UI/Kit.cs` no Windows (etapa numerada, linha com controle à direita, opções
   avançadas recolhidas, barra de ação fixa, área de arrastar). Cores em `Brand`.
 - **Prompts de variação:** janela aberta em Novo lote (`PromptsSheet` / `PromptsWindow`). Por baixo continua sendo o `ClientProfile`, com os

@@ -37,15 +37,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
-            guard !Self.skipQuitConfirmation, model.runner.hasActiveWork else { return .terminateNow }
+            let video = VideoBatch.shared.running
+            guard !Self.skipQuitConfirmation, model.runner.hasActiveWork || video else { return .terminateNow }
             let alert = NSAlert()
             alert.messageText = "Há um lote em andamento"
-            alert.informativeText = "Se sair agora, o lote para e é retomado de onde parou na próxima vez que você abrir o IMP Criativos."
+            alert.informativeText = video
+                ? "Se sair agora, os vídeos que faltam não são gravados. Os que já ficaram prontos continuam na pasta."
+                : "Se sair agora, o lote para e é retomado de onde parou na próxima vez que você abrir o IMP Criativos."
             alert.addButton(withTitle: "Sair")
             alert.addButton(withTitle: "Cancelar")
             alert.alertStyle = .warning
             return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
         }
+    }
+
+    /// Para o FFmpeg do Editor de vídeo e apaga os arquivos provisórios.
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { VideoBatch.shared.stopForQuit() }
     }
 
     // MARK: Dock ↔ barra de menus

@@ -1232,8 +1232,8 @@ struct StoryParams: Equatable {
 // MARK: - Nomes dos arquivos
 
 enum StoryNames {
-    /// Prefixo seguro para nome de arquivo (sem acento, espaço ou símbolo). Vazio vira "story".
-    static func cleanPrefix(_ s: String) -> String {
+    /// Prefixo seguro para nome de arquivo (sem acento, espaço ou símbolo). Vazio vira "story" (no Editor de vídeo, "video").
+    static func cleanPrefix(_ s: String, fallback: String = "story") -> String {
         let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_BR")).lowercased()
         var out = ""
         for ch in folded.unicodeScalars {
@@ -1242,7 +1242,7 @@ enum StoryNames {
         }
         while out.contains("__") { out = out.replacingOccurrences(of: "__", with: "_") }
         out = out.trimmingCharacters(in: CharacterSet(charactersIn: "_-"))
-        return out.isEmpty ? "story" : String(out.prefix(40))
+        return out.isEmpty ? fallback : String(out.prefix(40))
     }
 
     /// story_001_a8f3k.jpg (ou story_001.jpg). O número tem pelo menos 3 dígitos.

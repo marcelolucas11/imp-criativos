@@ -65,6 +65,9 @@ windows/
 | `Pipeline/StoryOptimizer.swift` | `Core/Story/StoryOptimizer.cs` | Core Image → SkiaSharp; JPEG pela libjpeg-turbo (P/Invoke) |
 | `Pipeline/StoryMetadata.swift` | `Core/Story/StoryMetadata.cs` | beta.29: cópia dos metadados do original, byte a byte (igual nos dois lados) |
 | `Pipeline/StoryBatch.swift` | `Core/Story/StoryBatch.cs` | ZIP com `System.IO.Compression` |
+| `Pipeline/VideoOptions.swift`, `VideoPlan.swift` | `Core/Video/VideoOptions.cs`, `VideoPlan.cs` | beta.32: Editor de vídeo; argumentos do FFmpeg idênticos (paridade) |
+| `Pipeline/VideoTools.swift`, `VideoBatch.swift` | `Core/Video/VideoTools.cs`, `VideoBatch.cs` | `ffmpeg.exe` e `ffprobe.exe` ao lado do app |
+| `Views/VideoEditorView.swift`, `VideoPreviewSheet.swift` | `App/Views/VideoEditorView.cs`, `VideoPreviewWindow.cs` | player: AVKit → `MediaElement` (com botão para abrir no player do Windows) |
 | `Updater/Updater.swift` | `Core/Updater/Updater.cs` (namespace `Updates`) | instalador `.exe` + `.exe.sha256`, ignora `mac` e `windows` |
 | `System/SystemServices.swift` | `App/Services/WindowsServices.cs` | OCR, WIC, Run do HKCU, toast, seletores, instância única |
 | `App/*.swift` | `App/Program.cs`, `App/App.cs`, `App/AppModel.cs` | instância única (Mutex + pipe), bandeja, `--background`, `--smoke-test` |
@@ -150,6 +153,7 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 - [x] beta.31: interface nova, Camuflador, Prompts de variação dentro de Novo lote, arrastar e anexar, Configurações em abas e Como usar
 - [x] Prompts de variação, antes Clientes (O que remover, eixos, Rodízio, Catálogo, Meus eixos, importar/exportar)
 - [x] Camuflador
+- [x] beta.32: Editor de vídeo (lote, capa, final, limpeza, prévia, Assistir prévia) nos dois lados, com os mesmos testes
 - [x] Inspecionar Antes / Depois
 - [x] Histórico
 - [x] Configurações (chaves, modelos, avisos, velocidade, segundo plano, iniciar com o Windows, atualizações)

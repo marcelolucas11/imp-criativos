@@ -64,6 +64,21 @@ Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘O
 - **Inspecionar Antes / Depois:** janela grande com cortina arrastável ou lado a lado, zoom 100% / 200% / 400% com arrastar e "Re-randomizar Preview", para conferir o serrilhado, as linhas e o deslocamento RGB direto nas letras antes de processar o lote.
 - **Fila** com 4 imagens por vez, barra "X de Y", status por arquivo e Cancelar. Salva numa pasta `stories_data_hora` dentro da pasta escolhida e oferece **Baixar Tudo (.ZIP)**.
 
+### Editor de vídeo — sem IA
+
+Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘E; no Windows, na bandeja e em Ctrl+Shift+E). Roda **100% no computador**.
+
+- Arraste até **50 vídeos** (MP4, MOV, M4V, WebM, MKV, AVI) ou uma pasta; miniaturas com duração, progresso e status.
+- **Capa no primeiro frame:** até 10 imagens, com 1 quadro, 0,5 s, 1 s ou 2 s. Cada vídeo pode sair em uma versão por capa (`video_001_capa2.mp4`).
+- **Vídeo no final:** vídeo ou imagem, com corte seco, dissolver ou pelo preto.
+- **Formato:** 9:16, 4:5, 1:1, 16:9 ou original; Preencher, Fundo desfocado ou Cor sólida.
+- **Corte, velocidade e duração máxima; brilho, contraste, saturação e nitidez; logo ou selo; trilha e volume nivelado.**
+- **Limpar hash e metadados** (ligado de fábrica), ou **Só limpar**, que copia imagem e som sem recodificar.
+- **Antes / Depois** com a área segura da Meta (14% em cima, 35% embaixo, 6% nos lados) e **Assistir prévia** dentro do app.
+- **Saída:** MP4 com H.264 e AAC, pasta `videos_data_hora` e **Baixar Tudo (.ZIP)**.
+
+A limpeza tira os dados do arquivo; não muda o que aparece no vídeo nem as regras da Meta.
+
 ## Instalar
 
 ### Mac
@@ -108,6 +123,7 @@ Arquitetura: [docs/ARQUITETURA.md](docs/ARQUITETURA.md) · Histórico: [CHANGELO
 ```bash
 brew install xcodegen cmake
 scripts/build_libjpeg_turbo.sh   # libjpeg-turbo estática para o Camuflador (só na primeira vez)
+scripts/build_ffmpeg.sh          # ffmpeg e ffprobe do Editor de vídeo (só na primeira vez; precisa do pkg-config)
 xcodegen generate
 open IMPCriativos.xcodeproj
 ```
@@ -116,6 +132,7 @@ Windows (.NET 10 SDK, PowerShell 7 e CMake; ou abra a solução no Visual Studio
 
 ```powershell
 pwsh scripts/build_libjpeg_turbo_windows.ps1   # turbojpeg.dll (mesma versão do Mac), só na primeira vez
+scripts/build_ffmpeg.sh win-x64   # ffmpeg.exe e ffprobe.exe, no Linux ou WSL com mingw-w64, nasm e pkg-config
 dotnet test windows/tests/IMPCriativos.Tests    # também roda no Linux
 pwsh windows/build/publish.ps1                  # app self-contained + instalador (Inno Setup 6)
 pwsh windows/build/smoke.ps1                    # teste de fumaça: abre cada tela e salva capturas
@@ -128,5 +145,7 @@ Publicar versão: escreva a seção no `CHANGELOG.md`, troque o número no arqui
 ### Créditos
 
 O Camuflador usa a [libjpeg-turbo](https://libjpeg-turbo.org) (licenças BSD e IJG). *This software is based in part on the work of the Independent JPEG Group.*
+
+O Editor de vídeo usa o [FFmpeg](https://ffmpeg.org) com a [x264](https://www.videolan.org/developers/x264.html), como programas separados e sob a licença GPL. Versões, fontes e receita em [docs/TERCEIROS.md](docs/TERCEIROS.md).
 
 © 2026 Impera Services

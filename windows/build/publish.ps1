@@ -19,6 +19,9 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou ($LASTEXITCODE)" }
 $exe = Join-Path $publish 'IMP Criativos.exe'
 if (-not (Test-Path $exe)) { throw "Não achei $exe" }
 if (-not (Test-Path (Join-Path $publish 'turbojpeg.dll'))) { throw 'turbojpeg.dll não foi copiada para a publicação (rode scripts/build_libjpeg_turbo_windows.ps1)' }
+foreach ($f in 'ffmpeg.exe', 'ffprobe.exe', 'FFMPEG-LICENCA.txt') {
+  if (-not (Test-Path (Join-Path $publish $f))) { throw "$f não foi copiado para a publicação (falta windows/vendor/ffmpeg/win-x64, feito por scripts/build_ffmpeg.sh win-x64)" }
+}
 Get-ChildItem $publish | Format-Table Name, Length
 
 if ($NoInstaller) { exit 0 }
