@@ -40,6 +40,16 @@ jobs:
       - name: Compilar libjpeg-turbo (Otimizador em Lote)
         run: scripts/build_libjpeg_turbo.sh
 
+      # 1.0.0-beta.32: FFmpeg do Editor de vídeo (programa separado, copiado para dentro do app)
+      - name: Cache do FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: Vendor/ffmpeg
+          key: ffmpeg-macos-arm64-${{ hashFiles('scripts/build_ffmpeg.sh') }}
+
+      - name: Compilar FFmpeg (Editor de vídeo)
+        run: scripts/build_ffmpeg.sh macos-arm64
+
       - name: Instalar XcodeGen
         run: brew install xcodegen
 
@@ -63,6 +73,8 @@ jobs:
       - name: Assinar
         run: |
           APP="build/Build/Products/Release/IMP Criativos.app"
+          # o ffmpeg e o ffprobe do Editor de vídeo são assinados antes do app
+          codesign --force --sign - "$APP/Contents/MacOS/ffmpeg" "$APP/Contents/MacOS/ffprobe"
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict "$APP"
           codesign -dv "$APP" 2>&1 | head -5
@@ -128,10 +140,37 @@ jobs:
           path: build.log
           retention-days: 7
 
+  # 1.0.0-beta.32: ffmpeg.exe e ffprobe.exe do Editor de vídeo, compilados no Linux (mingw-w64) e usados pelo job do Windows.
+  ffmpeg-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache do FFmpeg (Windows)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: windows/vendor/ffmpeg/win-x64
+          key: ffmpeg-win-x64-${{ hashFiles('scripts/build_ffmpeg.sh') }}
+
+      - name: Compilar FFmpeg (Windows)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 libz-mingw-w64-dev nasm pkg-config
+          scripts/build_ffmpeg.sh win-x64
+
+      - name: Guardar FFmpeg (Windows)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-win-x64
+          path: windows/vendor/ffmpeg/win-x64
+          retention-days: 3
+
   # 1.0.0-beta.27: versão Windows. Roda depois do Mac (needs: release); se falhar, o Mac já está publicado.
   # Regra: a Release versionada só tem UM .zip (o do Mac, que o atualizador do Mac usa). O Windows sobe .exe e .exe.sha256.
   windows:
-    needs: release
+    needs: [release, ffmpeg-windows]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -158,9 +197,16 @@ jobs:
         shell: pwsh
         run: scripts/build_libjpeg_turbo_windows.ps1
 
+      - name: FFmpeg (Editor de vídeo)
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-win-x64
+          path: windows/vendor/ffmpeg/win-x64
+
       - name: Testes
         env:
           IMP_TURBOJPEG_DIR: ${{ github.workspace }}\windows\vendor\libjpeg-turbo\win-x64
+          IMP_FFMPEG_DIR: ${{ github.workspace }}\windows\vendor\ffmpeg\win-x64
         run: dotnet test windows/tests/IMPCriativos.Tests/IMPCriativos.Tests.csproj -c Release
 
       - name: Publicar o app e gerar o instalador
