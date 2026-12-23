@@ -27,12 +27,18 @@ enum Paths {
 
     static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "heic", "heif"]
 
-    static func listImages(in folder: URL) -> [URL] {
+    /// 1.0.0-beta.32: vídeos aceitos no Editor de vídeo.
+    static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "avi"]
+
+    static func listImages(in folder: URL) -> [URL] { listFiles(in: folder, imageExtensions) }
+    static func listVideos(in folder: URL) -> [URL] { listFiles(in: folder, videoExtensions) }
+
+    private static func listFiles(in folder: URL, _ extensions: Set<String>) -> [URL] {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
                                                       options: [.skipsHiddenFiles]) else { return [] }
         return files
-            .filter { imageExtensions.contains($0.pathExtension.lowercased()) }
+            .filter { extensions.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 

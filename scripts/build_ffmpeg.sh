@@ -88,7 +88,8 @@ MUXERS=mp4,mov,matroska,webm,image2,image2pipe,md5,framemd5,null,wav
 DECODERS=h264,hevc,vp8,vp9,mpeg4,msmpeg4v3,mpeg2video,mjpeg,prores,png,aac,aac_latm,mp3float,mp3,opus,vorbis,flac,alac,ac3,eac3,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_u8,rawvideo,wrapped_avframe
 ENCODERS=libx264,aac,png,mjpeg,rawvideo,pcm_s16le,wrapped_avframe
 PARSERS=h264,hevc,vp8,vp9,mpeg4video,mpegvideo,mjpeg,png,aac,aac_latm,mpegaudio,opus,vorbis,flac,ac3
-BSFS=filter_units,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,aac_adtstoasc,vp9_superframe,vp9_superframe_split,null
+# h264_metadata e hevc_metadata trazem o leitor de H.264/HEVC de que o filter_units precisa
+BSFS=filter_units,h264_metadata,hevc_metadata,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,aac_adtstoasc,vp9_superframe,vp9_superframe_split,null
 FILTERS=scale,crop,pad,overlay,gblur,split,fps,format,setsar,setpts,settb,trim,tpad,loop,concat,xfade,fade,eq,unsharp,colorchannelmixer,setparams,transpose,hflip,vflip,rotate,null,color,testsrc2
 FILTERS=$FILTERS,aresample,aformat,atrim,asetpts,atempo,apad,volume,amix,alimiter,afade,acrossfade,loudnorm,anull,anullsrc,sine
 
