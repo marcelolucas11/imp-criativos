@@ -361,12 +361,8 @@ enum VideoPlan {
         a += ["-filter_complex", g.joined(separator: ";"), "-map", "[v]"]
         a += sound ? ["-map", "[a]"] : ["-an"]
 
-        let crf: Int, top: Int
-        switch o.quality {
-        case .light: (crf, top) = (26, 4)
-        case .standard: (crf, top) = (21, 10)
-        case .high: (crf, top) = (17, 20)
-        }
+        let crf = o.quality == .light ? 26 : o.quality == .standard ? 21 : 17
+        let top = o.quality == .light ? 4 : o.quality == .standard ? 10 : 20
         a += ["-c:v", "libx264", "-preset", preview ? "ultrafast" : "medium", "-crf", preview ? "28" : "\(crf)"]
         if !preview { a += ["-profile:v", "high", "-maxrate", "\(top)M", "-bufsize", "\(top * 2)M"] }
         a += ["-pix_fmt", "yuv420p", "-g", "\(round(t.fps * 2))", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]

@@ -38,6 +38,7 @@ struct MenuBarView: View {
         Button("Novo lote") { open(.newJob) }
         Button("Limpar logo") { open(.cleanOnly) }
         Button("Camuflador") { open(.storyOptimizer) }
+        Button("Editor de vídeo") { open(.videoEditor) }
         if !active.isEmpty {
             Button("Pausar todos os lotes") { runner.pauseAll() }
         }

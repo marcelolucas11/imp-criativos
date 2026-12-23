@@ -11,6 +11,7 @@ struct HowToView: View {
         case .prompts: return "text.badge.star"
         case .clean: return "eraser"
         case .stories: return "theatermasks"
+        case .video: return "film"
         case .review: return "checkmark.circle"
         case .help: return "lifepreserver"
         case .update: return "arrow.triangle.2.circlepath"

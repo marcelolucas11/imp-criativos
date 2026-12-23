@@ -55,6 +55,8 @@ enum ScreenshotTour {
         scrollToEnd(window)
         await shot(window, "07-camuflador-fim", folder)
 
+        await video(window, model, images, folder)
+
         if let job = model.jobs.jobs.first {
             model.selection = .job(job.id)
             await shot(window, "08-lote", folder)
@@ -80,6 +82,75 @@ enum ScreenshotTour {
         exit(failures == 0 ? 0 : 1)
     }
 
+    /// 1.0.0-beta.32: Editor de vídeo com dois vídeos fabricados, duas capas, final e logo; monta a prévia e processa o lote.
+    private static func video(_ window: NSWindow, _ model: AppModel, _ images: [URL], _ folder: URL) async {
+        func fail(_ text: String) {
+            print("TOUR ERRO vídeo: \(text)")
+            failures += 1
+        }
+        let batch = VideoBatch.shared
+        model.selection = .videoEditor
+        await shot(window, "12-editor-de-video-vazio", folder)
+        guard VideoTools.available else { return fail("ffmpeg não está junto do app") }
+        func make(_ name: String, _ size: String, _ seconds: Int, sound: Bool) async throws -> URL {
+            let url = folder.appendingPathComponent(name)
+            var a = ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=\(size):r=30:d=\(seconds)"]
+            if sound { a += ["-f", "lavfi", "-i", "sine=440:d=\(seconds)"] }
+            a += ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+            if sound { a += ["-c:a", "aac"] }
+            try await VideoTools.run("ffmpeg", a + ["-metadata", "title=SEGREDO", url.path])
+            return url
+        }
+        do {
+            let videos = [try await make("anuncio vertical.mp4", "720x1280", 4, sound: true), try await make("anuncio horizontal.mp4", "1280x720", 3, sound: false)]
+            let end = try await make("final.mp4", "1080x1920", 2, sound: true)
+            batch.outputFolder = Paths.ensure(folder.appendingPathComponent("videos", isDirectory: true))
+            batch.add(videos)
+            var o = VideoOptions()
+            o.coverEnabled = true
+            o.coverFiles = images.prefix(2).map(\.path)
+            o.coverImage = true
+            o.endEnabled = true
+            o.endFile = end.path
+            o.logoEnabled = true
+            o.logoFile = images[1].path
+            o.logoSize = 15
+            batch.options = o
+        } catch {
+            return fail(error.localizedDescription)
+        }
+        for _ in 0..<80 where batch.previewAfter == nil && batch.previewError == nil { await pause(0.25) }
+        if batch.previewAfter == nil { fail("prévia: \(batch.previewError ?? "não ficou pronta")") }
+        await shot(window, "13-editor-de-video", folder)
+        scroll(window, to: 0.42)
+        await shot(window, "14-editor-de-video-meio", folder)
+        scrollToEnd(window)
+        await shot(window, "15-editor-de-video-fim", folder)
+
+        let player = NSWindow(contentViewController: NSHostingController(rootView: VideoPreviewSheet().preferredColorScheme(.dark).tint(Brand.red)))
+        player.makeKeyAndOrderFront(nil)
+        for _ in 0..<240 where batch.clipURL == nil && batch.clipError == nil { await pause(0.25) }
+        if batch.clipURL == nil { fail("Assistir prévia: \(batch.clipError ?? "não ficou pronta")") }
+        await shot(player, "16-assistir-previa", folder)
+        player.close()
+        await pause(0.5)
+
+        window.makeKeyAndOrderFront(nil)
+        batch.start()
+        for _ in 0..<720 where batch.running { await pause(0.25) }
+        scroll(window, to: 0)
+        await shot(window, "17-editor-de-video-pronto", folder)
+        print("TOUR vídeo: \(batch.notice ?? "")")
+        if batch.writtenOutputs != 4 { fail("gravou \(batch.writtenOutputs) de 4 arquivos") }
+        let made = (try? FileManager.default.contentsOfDirectory(at: batch.lastRunFolder ?? folder, includingPropertiesForKeys: nil)) ?? []
+        for url in made where url.pathExtension == "mp4" {
+            let info = try? await VideoTools.probe(url.path)
+            print("TOUR vídeo \(url.lastPathComponent): \(info.map(VideoPlan.describe) ?? "ilegível")")
+            if info?.width != 1080 || info?.height != 1920 { fail("\(url.lastPathComponent) com o tamanho errado") }
+        }
+        if made.filter({ $0.pathExtension == "jpg" }).count != 4 { fail("faltaram as capas em JPG") }
+    }
+
     /// Uma tela que exige mais altura que a janela empurra o menu e o conteúdo para fora da vista.
     private static func check(_ window: NSWindow, _ name: String) {
         guard let root = window.contentView else { return }
@@ -95,12 +166,16 @@ enum ScreenshotTour {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
-    private static func scrollToEnd(_ window: NSWindow) {
+    private static func scrollToEnd(_ window: NSWindow) { scroll(window, to: 1) }
+
+    /// Rola a maior área da janela (0 = topo, 1 = fim).
+    private static func scroll(_ window: NSWindow, to part: CGFloat) {
         func find(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? [] + v.subviews.flatMap(find) }
         guard let root = window.contentView else { return }
         let big = find(root).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
         guard let sv = big, let doc = sv.documentView else { return }
-        doc.scroll(NSPoint(x: 0, y: doc.isFlipped ? doc.frame.height : 0))
+        let room = max(0, doc.frame.height - sv.contentView.bounds.height)
+        doc.scroll(NSPoint(x: 0, y: doc.isFlipped ? room * part : room * (1 - part)))
     }
 
     private static func shot(_ window: NSWindow, _ name: String, _ folder: URL) async {

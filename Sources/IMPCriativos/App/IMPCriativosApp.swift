@@ -32,6 +32,8 @@ struct IMPCriativosApp: App {
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                 Button("Camuflador") { model.selection = .storyOptimizer }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Editor de vídeo") { model.selection = .videoEditor }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .help) {
                 Button("Como usar o IMP Criativos") { model.openSettings(.help) }
