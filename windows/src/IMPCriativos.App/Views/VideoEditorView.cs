@@ -601,7 +601,14 @@ public sealed partial class VideoEditorView : Page
         else if (B.Items.Count > 0 && B.Blocker is string why) U.Add(left, U.Caption(why, Brand.Warning), 3);
         else if (B.Items.Count > 0 && B.WrittenOutputs == 0 && B.Options is { Versions: > 1 } o) U.Add(left, U.Caption($"Cada vídeo sai em {o.VersionsText}. Total: {B.Items.Count * o.Versions} arquivos."), 3);
         if (B.FailedCount > 0) U.Add(left, U.Caption($"{B.FailedCount} com erro — passe o mouse na miniatura para ver o motivo", Brand.Red), 3);
-        if (B.LastRunFolder is string lf && !B.Running && B.WrittenOutputs > 0) U.Add(left, U.Caption(lf), 3);
+        if (B.LastRunFolder is string lf && !B.Running && B.WrittenOutputs > 0)
+        {
+            var where = U.Caption(lf);
+            where.TextWrapping = TextWrapping.NoWrap;
+            where.TextTrimming = TextTrimming.CharacterEllipsis;
+            where.ToolTip = lf;
+            U.Add(left, where, 3);
+        }
         var right = new List<UIElement>();
         if (B.Running)
         {
