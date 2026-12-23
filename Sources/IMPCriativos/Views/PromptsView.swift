@@ -1,8 +1,50 @@
 import SwiftUI
 
-struct ClientsView: View {
+/// 1.0.0-beta.31: janela "Prompts de variação", aberta em Novo lote (até a beta.30 era a aba Clientes).
+/// Cada conjunto continua sendo um `ClientProfile`, com os mesmos arquivos (.impcliente) de antes.
+struct PromptsSheet: View {
+    @Binding var selected: UUID?
+    @Environment(\.dismiss) private var dismiss
+    @State private var dirty = false
+    @State private var saveRequest = 0
+    @State private var confirmClose = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Prompts de variação").font(.system(size: 20, weight: .bold))
+                    Text("Cada conjunto guarda o que remover, as ideias de variação e as instruções fixas.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Concluir") { if dirty { confirmClose = true } else { dismiss() } }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            Divider()
+            PromptsView(selected: $selected, dirty: $dirty, saveRequest: saveRequest)
+        }
+        .frame(minWidth: 920, idealWidth: 1040, minHeight: 600, idealHeight: 720)
+        .background(Brand.background)
+        .confirmationDialog("Salvar as alterações deste conjunto?", isPresented: $confirmClose) {
+            Button("Salvar e concluir") {
+                saveRequest += 1
+                DispatchQueue.main.async { dismiss() }
+            }
+            Button("Descartar alterações", role: .destructive) { dismiss() }
+        }
+    }
+}
+
+struct PromptsView: View {
+    @Binding var selected: UUID?
+    @Binding var dirty: Bool
+    let saveRequest: Int
     @EnvironmentObject var clients: ClientStore
-    @State private var selected: UUID?
     @State private var message: String?
 
     var body: some View {
@@ -23,53 +65,55 @@ struct ClientsView: View {
                         let p = ClientProfile.newProfile()
                         clients.save(p)
                         selected = p.id
-                        AppLog.info(.clientes, "Novo perfil de cliente criado.")
-                    } label: { Image(systemName: "plus") }
-                    .help("Novo cliente")
+                        AppLog.info(.clientes, "Novo conjunto de prompts criado.")
+                    } label: { Label("Novo", systemImage: "plus") }
+                    .help("Novo conjunto de prompts")
                     Button {
-                        guard let url = Pickers.openFile(title: "Importar perfil de cliente", extensions: ["impcliente", "json"]) else { return }
+                        guard let url = Pickers.openFile(title: "Importar conjunto de prompts", extensions: ["impcliente", "json"]) else { return }
                         do {
                             let p = try clients.importProfile(from: url)
                             selected = p.id
-                            AppLog.info(.clientes, "Perfil \"\(p.name)\" importado.", details: url.lastPathComponent)
+                            AppLog.info(.clientes, "Conjunto \"\(p.name)\" importado.", details: url.lastPathComponent)
                         } catch {
                             message = "Arquivo inválido: \(error.localizedDescription)"
-                            AppLog.error(.clientes, "Falha ao importar perfil: \(error.localizedDescription)", details: url.path)
+                            AppLog.error(.clientes, "Falha ao importar conjunto: \(error.localizedDescription)", details: url.path)
                         }
-                    } label: { Image(systemName: "square.and.arrow.down") }
-                    .help("Importar perfil (.impcliente)")
+                    } label: { Label("Importar", systemImage: "square.and.arrow.down") }
+                    .help("Importar um conjunto (.impcliente)")
                     Spacer()
                 }
                 .buttonStyle(.borderless)
                 .padding(8)
             }
-            .frame(width: 250)
-            .background(Color(white: 0.09))
+            .frame(width: 230)
+            .background(Brand.bar)
 
             Divider()
 
             if let id = selected, let c = clients.client(id) {
-                ClientEditor(original: c, onDeleted: { selected = nil })
+                PromptsEditor(original: c, dirtyFlag: $dirty, saveRequest: saveRequest, onDeleted: { selected = clients.clients.first?.id })
                     .id(id)
             } else {
                 VStack(spacing: 10) {
-                    Image(systemName: "person.2").font(.system(size: 40)).foregroundStyle(.secondary)
-                    Text("Selecione ou crie um cliente").foregroundStyle(.secondary)
-                    Text("Cada cliente guarda o que remover, os eixos de variação e instruções extras.\nOs perfis ficam só no seu Mac.")
+                    Image(systemName: "text.badge.star").font(.system(size: 40)).foregroundStyle(.secondary)
+                    Text("Selecione ou crie um conjunto").foregroundStyle(.secondary)
+                    Text("Os conjuntos ficam só no seu Mac.")
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .onAppear { if selected == nil { selected = clients.clients.first?.id } }
-        .alert("Clientes", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .alert("Prompts de variação", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(message ?? "") }
     }
 }
 
-struct ClientEditor: View {
+struct PromptsEditor: View {
     let original: ClientProfile
+    @Binding var dirtyFlag: Bool
+    let saveRequest: Int
     var onDeleted: () -> Void
     @EnvironmentObject var clients: ClientStore
     @EnvironmentObject var customAxes: CustomAxisStore
@@ -79,8 +123,10 @@ struct ClientEditor: View {
     @State private var showCatalog = false
     @State private var showCustomAxes = false
 
-    init(original: ClientProfile, onDeleted: @escaping () -> Void) {
+    init(original: ClientProfile, dirtyFlag: Binding<Bool>, saveRequest: Int, onDeleted: @escaping () -> Void) {
         self.original = original
+        _dirtyFlag = dirtyFlag
+        self.saveRequest = saveRequest
         self.onDeleted = onDeleted
         _draft = State(initialValue: original)
     }
@@ -109,7 +155,7 @@ struct ClientEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Cliente") {
+                Section("Conjunto") {
                     TextField("Nome", text: $draft.name)
                     Stepper(value: $draft.defaultVariations, in: 1...10) {
                         Text("Variações padrão por criativo: **\(draft.defaultVariations)**")
@@ -133,7 +179,7 @@ struct ClientEditor: View {
                 } header: {
                     Text("O que remover")
                 } footer: {
-                    Text("Seja específico: \"Nome MinhaBet\", \"@minhabet\", \"site minhabet.bet.br\", \"logo da coroa dourada no topo\". Quanto mais claro, melhor a limpeza. Os avisos 18+ e de jogo responsável seguem a opção em Configurações → Avisos do criativo (de fábrica, são removidos).")
+                    Text("Seja específico: \"Nome MinhaBet\", \"@minhabet\", \"site minhabet.bet.br\", \"logo da coroa dourada no topo\". Quanto mais claro, melhor a limpeza. Os avisos 18+ e de jogo responsável seguem a opção em Configurações → Geral (de fábrica, são removidos).")
                 }
 
                 Section {
@@ -196,7 +242,7 @@ struct ClientEditor: View {
                         } label: { Label("Adicionar eixo", systemImage: "plus") }
                         Spacer()
                         Button("Usar os \(ClientProfile.defaultAxes.count) padrão") { draft.axes = ClientProfile.defaultAxes }
-                            .help("Troca a lista deste cliente pelos \(ClientProfile.defaultAxes.count) eixos do catálogo. Só vale depois de Salvar.")
+                            .help("Troca a lista deste conjunto pelos \(ClientProfile.defaultAxes.count) eixos do catálogo. Só vale depois de Salvar.")
                     }
                     .buttonStyle(.borderless)
                 } header: {
@@ -224,7 +270,7 @@ struct ClientEditor: View {
                 } header: {
                     Text("Instruções extras")
                 } footer: {
-                    Text("Vão junto em todas as etapas deste cliente.")
+                    Text("Vão junto em todas as etapas dos lotes que usam este conjunto.")
                 }
             }
             .formStyle(.grouped)
@@ -233,18 +279,18 @@ struct ClientEditor: View {
             HStack {
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Excluir", systemImage: "trash") }
                 Button {
-                    guard let url = Pickers.saveFile(title: "Exportar perfil", name: "\(Paths.slug(draft.name)).impcliente") else { return }
+                    guard let url = Pickers.saveFile(title: "Exportar conjunto", name: "\(Paths.slug(draft.name)).impcliente") else { return }
                     do {
                         try clients.export(draft, to: url)
-                        AppLog.info(.clientes, "Perfil \"\(draft.name)\" exportado.", details: url.path)
+                        AppLog.info(.clientes, "Conjunto \"\(draft.name)\" exportado.", details: url.path)
                     } catch {
-                        AppLog.error(.clientes, "Falha ao exportar perfil: \(error.localizedDescription)", details: url.path)
+                        AppLog.error(.clientes, "Falha ao exportar conjunto: \(error.localizedDescription)", details: url.path)
                     }
                 } label: { Label("Exportar", systemImage: "square.and.arrow.up") }
                 .help("Gera um arquivo .impcliente para enviar ao seu sócio")
                 Spacer()
                 if savedFlash { Text("Salvo").foregroundStyle(Brand.success).transition(.opacity) }
-                Button("Descartar alterações") { draft = original }.disabled(!dirty)
+                Button("Desfazer") { draft = original }.disabled(!dirty)
                 Button("Salvar") { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut("s", modifiers: .command)
@@ -252,6 +298,10 @@ struct ClientEditor: View {
             }
             .padding(12)
         }
+        .scrollContentBackground(.hidden)
+        .onAppear { dirtyFlag = dirty }
+        .onChange(of: dirty) { _, new in dirtyFlag = new }
+        .onChange(of: saveRequest) { _, _ in if dirty { save() } }
         .sheet(isPresented: $showCatalog) {
             AxisCatalogSheet(axes: $draft.axes)
         }
@@ -262,7 +312,7 @@ struct ClientEditor: View {
         .confirmationDialog("Excluir \(draft.name)?", isPresented: $confirmDelete) {
             Button("Excluir", role: .destructive) {
                 clients.delete(original)
-                AppLog.warning(.clientes, "Perfil \"\(original.name)\" excluído.")
+                AppLog.warning(.clientes, "Conjunto \"\(original.name)\" excluído.")
                 onDeleted()
             }
         } message: { Text("Lotes já criados não são afetados.") }
@@ -273,7 +323,7 @@ struct ClientEditor: View {
         if draft.name.trimmingCharacters(in: .whitespaces).isEmpty { draft.name = "Sem nome" }
         clients.save(draft)
         customAxes.absorb(draft.axes)
-        AppLog.info(.clientes, "Perfil \"\(draft.name)\" salvo.",
+        AppLog.info(.clientes, "Conjunto \"\(draft.name)\" salvo.",
                     details: "Remover (\(draft.removeItems.count)): \(draft.removeItems.joined(separator: ", "))\nEixos de variação: \(draft.axes.count) · rodízio \(draft.rotatesAxes ? "ligado" : "desligado")")
         withAnimation { savedFlash = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { savedFlash = false } }

@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// 1.0.0-beta.21: aba "Otimizador em Lote (Stories 9:16)".
+/// 1.0.0-beta.21: aba "Camuflador" (até a beta.30, "Otimizador em Lote (Stories 9:16)").
 /// Até 100 imagens → 1080×1920, sem metadados, com variações sutis sorteadas por imagem. Tudo no Mac, sem IA.
 struct StoryOptimizerView: View {
     @ObservedObject private var batch = StoryBatch.shared
@@ -13,11 +13,14 @@ struct StoryOptimizerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                PageHeader(title: "Otimizador em Lote (Stories 9:16)",
-                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 1080×1920, com hash novo, sem metadados e com variações sutis (cada um com a sua chave). Roda 100% no Mac: sem internet, sem IA e sem custo.")
+            PageColumn(maxWidth: 1120, spacing: 18) {
+                PageHeader(title: "Camuflador",
+                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 1080×1920 (Stories 9:16), com variações, linhas e texturas. Roda no Mac, sem internet, sem IA e sem custo.")
 
                 filesCard
+                if let notice = batch.notice {
+                    Text(notice).font(.callout).foregroundStyle(Brand.warning)
+                }
 
                 HStack(alignment: .top, spacing: 18) {
                     controls
@@ -26,15 +29,9 @@ struct StoryOptimizerView: View {
                         .frame(width: 320)
                 }
 
-                runCard
-
-                if let notice = batch.notice {
-                    Text(notice).font(.callout).foregroundStyle(.secondary)
-                }
             }
-            .padding(28)
-            .frame(maxWidth: 1120, alignment: .leading)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { runBar }
         .sheet(isPresented: $showInspector) { StoryInspectorView() }
     }
 
@@ -50,9 +47,9 @@ struct StoryOptimizerView: View {
                         .foregroundStyle(batch.items.count >= StoryBatch.maxItems ? Brand.warning : .secondary)
                     Spacer()
                     Button {
-                        batch.add(Pickers.images(title: "Adicionar imagens"))
+                        batch.add(Pickers.images(title: "Anexar imagens"))
                     } label: {
-                        Label("Adicionar…", systemImage: "plus")
+                        Label("Anexar", systemImage: "plus")
                     }
                     .disabled(batch.running || batch.items.count >= StoryBatch.maxItems)
                     Button(role: .destructive) {
@@ -64,18 +61,14 @@ struct StoryOptimizerView: View {
                 }
 
                 if batch.items.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 30))
-                        Text("Arraste até \(StoryBatch.maxItems) imagens (JPG, PNG, WebP) ou uma pasta para cá")
-                        Text("ou clique em Adicionar…").font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        batch.add(Pickers.images(title: "Anexar imagens"))
+                    } label: {
+                        DropPrompt(title: "Arraste até \(StoryBatch.maxItems) imagens ou uma pasta para cá",
+                                   hint: "ou clique para anexar · JPG, PNG, WebP e HEIC", targeted: dropTargeted)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 150)
-                    .foregroundStyle(dropTargeted ? Brand.red : .secondary)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
-                            .foregroundStyle(dropTargeted ? Brand.red : Color.white.opacity(0.2))
-                    )
+                    .buttonStyle(.plain)
+                    .disabled(batch.running)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 86, maximum: 96), spacing: 10)], alignment: .leading, spacing: 10) {
                         ForEach(batch.items) { item in
@@ -91,7 +84,7 @@ struct StoryOptimizerView: View {
             }
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Brand.red, lineWidth: dropTargeted && !batch.items.isEmpty ? 2 : 0)
         )
         .dropDestination(for: URL.self) { urls, _ in
@@ -527,12 +520,17 @@ struct StoryOptimizerView: View {
 
     // MARK: - Processar
 
-    private var runCard: some View {
-        Card {
+    private var runBar: some View {
+        ActionBar(maxWidth: 1120) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(statusTitle).font(.headline).monospacedDigit()
+                        if batch.running {
+                            Text("Dá para trocar de aba enquanto roda.").font(.caption).foregroundStyle(.secondary)
+                        } else if batch.outputFolder == nil, !batch.items.isEmpty {
+                            Text("Falta escolher a pasta de saída, na seção Saída.").font(.caption).foregroundStyle(Brand.warning)
+                        }
                         if batch.failedCount > 0 {
                             Text("\(batch.failedCount) com erro — passe o mouse na miniatura para ver o motivo")
                                 .font(.caption).foregroundStyle(Brand.red)
@@ -569,7 +567,7 @@ struct StoryOptimizerView: View {
                         Button {
                             batch.start()
                         } label: {
-                            Label("Processar Lote", systemImage: "play.fill").padding(.horizontal, 8)
+                            Label("Processar lote", systemImage: "play.fill").padding(.horizontal, 8)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
@@ -579,8 +577,6 @@ struct StoryOptimizerView: View {
                 if batch.running || batch.processedOutputs > 0 {
                     ProgressView(value: Double(batch.processedOutputs), total: Double(max(batch.totalOutputs, 1)))
                 }
-                Text("Processa \(StoryBatch.concurrency) imagens por vez. Dá para trocar de aba enquanto roda.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

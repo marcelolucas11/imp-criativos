@@ -8,6 +8,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor private var model: AppModel { AppModel.shared }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if let shots = ScreenshotTour.folder {
+            Task { @MainActor in await ScreenshotTour.run(in: shots) }
+            return
+        }
+        #endif
         MainActor.assumeIsolated {
             Notifier.requestPermission()
             AppLog.info(.sistema, "IMP Criativos \(AppInfo.version) aberto.",

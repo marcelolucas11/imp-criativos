@@ -80,6 +80,8 @@ public class ParidadeMacTests
         o["forbidden.strip"] = ForbiddenTerms.Strip(new[] { "AVIATOR" }, "GOSTA DE AVIATOR ?\nAVIATOR\nJOGUE  JÁ");
         o["forbidden.normalize"] = ForbiddenTerms.Normalize("Ação — ＡＢＣ @Marca.com!");
 
+        o["guia"] = HelpGuide.PlainText;
+
         var cases = new List<(string, StoryOptions)>();
         foreach (var i in StoryLabels.Intensities)
         {

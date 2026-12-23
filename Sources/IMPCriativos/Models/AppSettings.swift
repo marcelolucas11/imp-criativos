@@ -38,6 +38,9 @@ final class AppSettings: ObservableObject {
     /// Lido pelos prompts em `Niche.noticesRule`.
     @Published var keepWarningNotices: Bool { didSet { d.set(keepWarningNotices, forKey: Niche.keepNoticesKey) } }
 
+    /// 1.0.0-beta.31: instruções salvas do módulo "Limpar logo" (antes ficavam no perfil do cliente).
+    @Published var savedCleanInstructions: [String] { didSet { d.set(savedCleanInstructions, forKey: "savedCleanInstructions") } }
+
     // Preços estimados (US$) — só para a estimativa e o contador de gasto
     @Published var priceGeminiImage: Double { didSet { d.set(priceGeminiImage, forKey: "priceGeminiImage") } }
     @Published var priceOpenAIImage: Double { didSet { d.set(priceOpenAIImage, forKey: "priceOpenAIImage") } }
@@ -89,6 +92,7 @@ final class AppSettings: ObservableObject {
         planningEnabled = d.bool(forKey: "planningEnabled")
         pricePlanning = d.double(forKey: "pricePlanning")
         keepWarningNotices = d.bool(forKey: Niche.keepNoticesKey)
+        savedCleanInstructions = d.stringArray(forKey: "savedCleanInstructions") ?? []
         stageAI = Self.loadStageAI(d)
     }
 

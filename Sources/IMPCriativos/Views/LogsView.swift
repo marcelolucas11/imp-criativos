@@ -209,7 +209,7 @@ struct LogsView: View {
             .font(.callout)
         }
         .padding(20)
-        .background(Color(white: 0.09))
+        .background(Brand.bar)
     }
 
     // MARK: tabela

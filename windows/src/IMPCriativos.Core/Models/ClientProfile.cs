@@ -114,12 +114,23 @@ public sealed class ClientProfile
     [JsonIgnore]
     public bool UsesOutdatedDefaultAxes => UsesLegacyDefaultAxes || OutdatedDefaultFingerprints.Contains(Fingerprint(Axes));
 
-    public static ClientProfile NewProfile(string name = "Novo cliente") => new()
+    public static ClientProfile NewProfile(string name = "Novo conjunto") => new()
     {
         Name = name,
         RemoveItems = DefaultRemoveItems.ToList(),
         Axes = DefaultAxes,
         DefaultVariations = 4,
+        ExtraInstructions = "",
+    };
+
+    /// <summary>1.0.0-beta.31: conjunto interno do módulo "Limpar logo", que não usa os Prompts de variação (não aparece na lista).</summary>
+    [JsonIgnore]
+    public static ClientProfile CleanLogo => new()
+    {
+        Name = "Limpar logo",
+        RemoveItems = DefaultRemoveItems.ToList(),
+        Axes = new List<VariationAxis>(),
+        DefaultVariations = 1,
         ExtraInstructions = "",
     };
 

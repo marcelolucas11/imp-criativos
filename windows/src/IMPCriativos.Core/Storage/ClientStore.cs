@@ -50,7 +50,7 @@ public sealed class ClientStore
             {
                 Save(profile);
                 AppLog.Info(LogCategory.Clientes,
-                    $"Cliente \"{profile.Name}\" passou a usar os {ClientProfile.DefaultAxes.Count} eixos padrão de cassino e bet.");
+                    $"Conjunto \"{profile.Name}\" passou a usar os {ClientProfile.DefaultAxes.Count} eixos padrão de cassino e bet.");
             }
         }
     }
@@ -103,7 +103,7 @@ public sealed class ClientStore
 
     public ClientProfile ImportProfile(string path)
     {
-        var p = Json.Deserialize<ClientProfile>(File.ReadAllText(path)) ?? throw new InvalidDataException("Arquivo de cliente inválido.");
+        var p = Json.Deserialize<ClientProfile>(File.ReadAllText(path)) ?? throw new InvalidDataException("Arquivo de prompts inválido.");
         bool exists;
         lock (_lock) exists = _clients.Any(c => c.Id == p.Id);
         if (exists)

@@ -37,7 +37,7 @@ enum LogCategory: String, Codable, CaseIterable, Identifiable {
         case .revisao: return "Revisão"
         case .exportacao: return "Exportação"
         case .ia: return "IA / conexão"
-        case .clientes: return "Clientes"
+        case .clientes: return "Prompts"
         case .configuracoes: return "Configurações"
         case .atualizacao: return "Atualização"
         case .sistema: return "Sistema"

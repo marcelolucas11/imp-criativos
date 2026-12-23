@@ -9,17 +9,15 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $model.selection) {
-                Section {
-                    NavigationLink(value: SidebarItem.home) { Label("Início", systemImage: "house") }
+                NavigationLink(value: SidebarItem.home) { Label("Início", systemImage: "house") }
+                Section("Criar") {
                     NavigationLink(value: SidebarItem.newJob) { Label("Novo lote", systemImage: "plus.square.on.square") }
                     NavigationLink(value: SidebarItem.cleanOnly) { Label("Limpar logo", systemImage: "eraser") }
-                    NavigationLink(value: SidebarItem.storyOptimizer) {
-                        Label("Otimizador em Lote (Stories 9:16)", systemImage: "rectangle.portrait.on.rectangle.portrait")
-                            .lineLimit(1)
-                    }
-                    NavigationLink(value: SidebarItem.clients) { Label("Clientes", systemImage: "person.2") }
+                    NavigationLink(value: SidebarItem.storyOptimizer) { Label("Camuflador", systemImage: "theatermasks") }
+                }
+                Section("App") {
                     NavigationLink(value: SidebarItem.logs) {
-                        Label("Histórico", systemImage: "list.bullet.rectangle")
+                        Label("Histórico", systemImage: "clock.arrow.circlepath")
                             .badge(log.unseenErrors > 0 ? Text("\(log.unseenErrors)") : nil)
                     }
                     NavigationLink(value: SidebarItem.settings) {
@@ -49,13 +47,12 @@ struct ContentView: View {
                 case .cleanOnly: NewJobView(cleanOnly: true).id("limpar-logo")
                 case .storyOptimizer: StoryOptimizerView()
                 case let .job(id): JobDetailView(jobID: id)
-                case .clients: ClientsView()
                 case .logs: LogsView()
                 case .settings: SettingsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(white: 0.07))
+            .background(Brand.background)
         }
         .frame(minWidth: 1020, minHeight: 680)
         .onAppear { AppDelegate.mainWindowOpened() }

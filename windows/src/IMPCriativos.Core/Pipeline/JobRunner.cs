@@ -111,7 +111,7 @@ public sealed class JobRunner
         var line1 = (job.IsCleanOnly
                         ? $"{job.Items.Count} criativos · só limpeza (sem variações)"
                         : $"{job.Items.Count} criativos · {job.VariationsPerItem} variações cada")
-                    + (job.IsAxisTest ? " (teste de eixos: todos os eixos do cliente)" : "")
+                    + (job.IsAxisTest ? " (teste de eixos: todos os eixos do conjunto)" : "")
                     + (job.SkipsCleaning ? " · limpeza desligada (imagens já limpas)" : "")
                     + $" · saída {job.SizeMode.Label} {job.Format.Label()}";
         AppLog.Info(LogCategory.Lote, wasStarted ? "Lote retomado." : "Lote iniciado.",
@@ -305,7 +305,7 @@ public sealed class JobRunner
         var missing = RequiredProviders(job).Where(p => !ApiKeyStore.HasKey(p)).Cast<ProviderKind?>().FirstOrDefault();
         if (missing is ProviderKind m)
         {
-            var msg = $"Chave do {m.Label()} não configurada. Vá em Configurações → Chaves de API.";
+            var msg = $"Chave do {m.Label()} não configurada. Vá em Configurações → IA e chaves.";
             _store.Update(jobID, j => { j.State = JobState.Paused; j.LastError = msg; });
             AppLog.Error(LogCategory.Lote, $"Lote pausado: {msg}", jobID: jobID, jobName: job.Name);
             return;
@@ -577,7 +577,7 @@ public sealed class JobRunner
                 if (error.AiKind() is AIErrorKind.Temporary or AIErrorKind.RateLimit)
                     _plannerCooldown[choice] = DateTime.UtcNow + PlannerCooldownTime;
                 else if (error.AiKind() is AIErrorKind.Model or AIErrorKind.BadRequest)
-                    ctx.Log(LogLevel.Warning, $"o modelo {choice.Label} não foi aceito. Confira em Configurações → Modelos de IA.", error.AiDetails());
+                    ctx.Log(LogLevel.Warning, $"o modelo {choice.Label} não foi aceito. Confira em Configurações → IA e chaves.", error.AiDetails());
             }
         }
         throw lastError;

@@ -338,7 +338,7 @@ public sealed class StoryBatch
         }
         TotalOutputs = jobs.Count;
         var started = DateTime.UtcNow;
-        AppLog.Info(LogCategory.Exportacao, $"Otimizador em Lote: {total} imagem(ns) × {versions} versão(ões) → {Path.GetFileName(dest)}",
+        AppLog.Info(LogCategory.Exportacao, $"Camuflador: {total} imagem(ns) × {versions} versão(ões) → {Path.GetFileName(dest)}",
             details: $"Enquadramento: {opts.Fit.Label()} · Intensidade: {opts.Intensity.Label()} · Linhas: " +
                      (opts.LinesEnabled ? $"{opts.LineStyle.Label()}, {opts.LineDirection.Label().ToLower(new CultureInfo("pt-BR"))}" : "não") +
                      $" · Texturas: {opts.TexturePreset.Label()} · Formato: {opts.Format.Label()}{(opts.Mirror ? " · espelhado" : "")}" +
@@ -427,10 +427,10 @@ public sealed class StoryBatch
         Notice = text + ".";
         var failures = Items.Where(i => i.Status.Kind == StatusKind.Failed).Select(i => $"{i.FileName}: {i.Status.Message}").ToList();
         if (failed > 0 || wasCancelled)
-            AppLog.Warning(LogCategory.Exportacao, $"Otimizador em Lote: {text}", details: failures.Count == 0 ? null : string.Join("\n", failures));
+            AppLog.Warning(LogCategory.Exportacao, $"Camuflador: {text}", details: failures.Count == 0 ? null : string.Join("\n", failures));
         else
-            AppLog.Success(LogCategory.Exportacao, $"Otimizador em Lote: {text}", details: LastRunFolder);
-        if (!(AppIsActive?.Invoke() ?? true)) Notifier.Post("Otimizador em Lote", text);
+            AppLog.Success(LogCategory.Exportacao, $"Camuflador: {text}", details: LastRunFolder);
+        if (!(AppIsActive?.Invoke() ?? true)) Notifier.Post("Camuflador", text);
         Notify();
     }
 
@@ -456,7 +456,7 @@ public sealed class StoryBatch
         if (failure != null)
         {
             Notice = $"Não consegui criar o ZIP: {failure}";
-            AppLog.Error(LogCategory.Exportacao, "Otimizador em Lote: falha ao criar o ZIP", details: failure);
+            AppLog.Error(LogCategory.Exportacao, "Camuflador: falha ao criar o ZIP", details: failure);
         }
         else
         {

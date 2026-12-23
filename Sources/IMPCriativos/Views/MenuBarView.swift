@@ -37,7 +37,7 @@ struct MenuBarView: View {
             .keyboardShortcut("o")
         Button("Novo lote") { open(.newJob) }
         Button("Limpar logo") { open(.cleanOnly) }
-        Button("Otimizador em Lote (Stories 9:16)") { open(.storyOptimizer) }
+        Button("Camuflador") { open(.storyOptimizer) }
         if !active.isEmpty {
             Button("Pausar todos os lotes") { runner.pauseAll() }
         }
@@ -50,7 +50,10 @@ struct MenuBarView: View {
         Divider()
 
         if let r = updater.available {
-            Button("Instalar versão \(r.version)…") { open(.settings) }
+            Button("Instalar versão \(r.version)…") {
+                model.settingsTab = .updates
+                open(.settings)
+            }
         } else {
             Button("Buscar atualização") {
                 let beta = settings.includeBetaUpdates

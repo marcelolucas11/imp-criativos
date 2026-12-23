@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var updater: Updater
     @ObservedObject private var catalog = ModelCatalog.shared
@@ -11,204 +12,260 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            PageColumn(maxWidth: 860, spacing: 18) {
                 PageHeader(title: "Configurações")
-
-                Form {
-                    Section {
-                        APIKeyRow(provider: .gemini, help: "Crie em aistudio.google.com → Get API key")
-                        APIKeyRow(provider: .openai, help: "Crie em platform.openai.com → API keys")
-                    } header: {
-                        Text("Chaves de API")
-                    } footer: {
-                        Text("As chaves ficam salvas só neste Mac, num arquivo que apenas a sua conta do Mac consegue ler. Nunca vão para o GitHub nem para outro lugar. Cada pessoa usa as próprias chaves.")
-                    }
-
-                    Section("Comportamento") {
-                        Toggle(isOn: $settings.runInBackground) {
-                            VStack(alignment: .leading) {
-                                Text("Continuar em segundo plano")
-                                Text("Ao fechar a janela, o lote continua e o app fica na barra de menus.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Toggle(isOn: $launchAtLogin) {
-                            VStack(alignment: .leading) {
-                                Text("Abrir ao ligar o Mac")
-                                Text("Aparece em Ajustes do Sistema → Geral → Itens de Início.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .onChange(of: launchAtLogin) { _, newValue in
-                            do {
-                                try LoginItem.set(newValue)
-                                loginError = LoginItem.needsApproval ? "Aprove o IMP Criativos em Ajustes do Sistema → Itens de Início." : nil
-                            } catch {
-                                loginError = error.localizedDescription
-                                launchAtLogin = LoginItem.isEnabled
-                            }
-                        }
-                        if let loginError {
-                            HStack {
-                                WarningLabel(text: loginError)
-                                Button("Abrir Itens de Início") { LoginItem.openSystemSettings() }
-                            }
-                        }
-                        Toggle("Avisar por notificação quando um lote terminar", isOn: $settings.notifyOnFinish)
-                    }
-
-                    Section("Processamento") {
-                        Stepper(value: $settings.maxConcurrent, in: 1...8) {
-                            Text("Criativos processados ao mesmo tempo: **\(settings.maxConcurrent)**")
-                        }
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("Pasta padrão de saída")
-                                Text(settings.defaultOutputFolder).font(.caption).foregroundStyle(.secondary)
-                                    .lineLimit(1).truncationMode(.middle)
-                            }
-                            Spacer()
-                            Button("Alterar…") {
-                                if let url = Pickers.folder(title: "Pasta padrão de saída", start: settings.defaultOutputFolder) {
-                                    settings.defaultOutputFolder = url.path
-                                }
-                            }
+                SettingsTabs(selection: $model.settingsTab)
+                if model.settingsTab == .help {
+                    HowToView()
+                } else {
+                    Form {
+                        switch model.settingsTab {
+                        case .general: general
+                        case .ai: ai
+                        case .performance: performance
+                        case .updates: updates
+                        case .help: EmptyView()
                         }
                     }
-
-                    SpeedSection()
-
-                    Section {
-                        Stepper(value: $settings.retryAttempts, in: 1...10) {
-                            VStack(alignment: .leading) {
-                                Text("Tentativas em erro temporário: **\(settings.retryAttempts)**")
-                                Text("Esperas crescentes: ~2s, 5s, 10s, 20s, 40s… (respeita o tempo pedido pelo servidor).")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Toggle(isOn: $settings.fallbackEnabled) {
-                            VStack(alignment: .leading) {
-                                Text("Trocar para a reserva automaticamente quando a IA principal falhar")
-                                Text("A etapa é refeita com a reserva escolhida em Modelos de IA (erro, sobrecarga, modelo não encontrado…).")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Toggle(isOn: $settings.fallbackOnBlocked) {
-                            VStack(alignment: .leading) {
-                                Text("Trocar também quando a imagem for bloqueada pelo filtro de conteúdo")
-                                Text("Útil quando uma IA recusa o criativo e a reserva aceita.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .disabled(!settings.fallbackEnabled)
-                        if settings.fallbackEnabled && AIStage.allCases.contains(where: { st in
-                            settings.stage(st).backup.map { !APIKeyStore.hasKey($0.provider) } ?? false
-                        }) {
-                            WarningLabel(text: "Alguma reserva é de uma plataforma sem chave salva; nessa etapa não haverá troca.")
-                        }
-                    } header: {
-                        Text("Erros e tentativas")
-                    } footer: {
-                        Text("Cada tentativa, troca de IA e erro fica registrado em Histórico.")
-                    }
-
-                    Section {
-                        ForEach(AIStage.allCases) { st in
-                            StageAIRow(stage: st)
-                                .disabled(st == .planning && !settings.planningEnabled)
-                                .opacity(st == .planning && !settings.planningEnabled ? 0.5 : 1)
-                        }
-                        Toggle("Planejar cada criativo com IA mais forte (recomendado)", isOn: $settings.planningEnabled)
-                        Picker("OpenAI — qualidade da imagem", selection: $settings.openaiQuality) {
-                            Text("Baixa").tag("low"); Text("Média").tag("medium"); Text("Alta").tag("high")
-                        }
-                        Picker("Formato do criativo", selection: $settings.defaultFormat) {
-                            ForEach(MetaFormat.allCases) { Text($0.label).tag($0) }
-                        }
-                        HStack(spacing: 10) {
-                            Button {
-                                Task { await catalog.refresh() }
-                            } label: {
-                                Label("Atualizar lista de modelos", systemImage: "arrow.clockwise")
-                            }
-                            .disabled(catalog.refreshing)
-                            if catalog.refreshing {
-                                ProgressView().controlSize(.small)
-                            } else if let d = catalog.lastUpdated {
-                                Text("Atualizada \(d.short)").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Restaurar modelos padrão") { settings.resetModels() }
-                        }
-                        if let e = catalog.lastError { WarningLabel(text: e) }
-                    } header: {
-                        Text("Modelos de IA")
-                    } footer: {
-                        Text("Clique no modelo para escolher a plataforma e a versão de cada etapa, e qual IA assume se ela der erro. A lista já traz todos os modelos de cada plataforma que funcionam no app, mesmo sem chave; lançamentos novos que a sua chave enxergar aparecem no fim (\"Atualizar lista\"). O planejamento também interpreta as instruções do lote.")
-                    }
-
-                    Section {
-                        LabeledContent("Gemini — por imagem (US$)") {
-                            TextField("", value: $settings.priceGeminiImage, format: .number.precision(.fractionLength(3))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
-                        }
-                        LabeledContent("OpenAI — por imagem (US$)") {
-                            TextField("", value: $settings.priceOpenAIImage, format: .number.precision(.fractionLength(3))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
-                        }
-                        LabeledContent("Checagem/análise (US$)") {
-                            TextField("", value: $settings.priceAnalysis, format: .number.precision(.fractionLength(4))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
-                        }
-                        LabeledContent("Planejamento por criativo (US$)") {
-                            TextField("", value: $settings.pricePlanning, format: .number.precision(.fractionLength(3))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
-                        }
-                    } header: {
-                        Text("Tabela de preços (estimativa)")
-                    } footer: {
-                        Text("Usada só para estimar o custo antes do lote e somar o gasto. Ajuste conforme o preço atual do seu plano.")
-                    }
-
-                    Section {
-                        Toggle(isOn: $settings.keepWarningNotices) {
-                            VStack(alignment: .leading) {
-                                Text("Manter avisos 18+ e de jogo responsável")
-                                Text(settings.keepWarningNotices
-                                     ? "Ligado: o app mantém o 18+, o \"Jogue com responsabilidade\" e advertências que já estão no criativo."
-                                     : "Desligado: o app remove o 18+, o \"Jogue com responsabilidade\" e advertências na limpeza, e as variações não os recriam.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    } header: {
-                        Text("Avisos do criativo")
-                    } footer: {
-                        Text("Vale para os próximos lotes e para o que for refeito. Vem desligado de fábrica.")
-                    }
-
-                    Section("Atualizações") {
-                        LabeledContent("Versão instalada") { Text("\(AppInfo.version) (build \(AppInfo.build))").monospacedDigit() }
-                        Toggle("Receber versões beta", isOn: $settings.includeBetaUpdates)
-                        Toggle("Buscar atualização ao abrir o app", isOn: $settings.checkUpdatesOnLaunch)
-                        UpdateRow()
-                    }
-
-                    Section("Sobre") {
-                        LabeledContent("Feito para") {
-                            Text(Niche.summary)
-                        }
-                        LabeledContent("Repositório") {
-                            Link("github.com/\(AppInfo.updateRepo)", destination: URL(string: "https://github.com/\(AppInfo.updateRepo)")!)
-                        }
-                        LabeledContent("Dados locais") {
-                            Button("Abrir pasta") { AppInfo.open(Paths.appSupport) }
-                        }
-                    }
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    // o Form agrupado tem margem própria; assim os quadros alinham com o título e as abas
+                    .padding(.horizontal, -20)
                 }
-                .formStyle(.grouped)
-                .scrollDisabled(true)
             }
-            .padding(28)
-            .frame(maxWidth: 820, alignment: .leading)
         }
+        .id(model.settingsTab)
         .onAppear { launchAtLogin = LoginItem.isEnabled }
         .task { await catalog.refreshIfStale() }
+    }
+
+    @ViewBuilder
+    private var general: some View {
+        Section("Comportamento") {
+            Toggle(isOn: $settings.runInBackground) {
+                VStack(alignment: .leading) {
+                    Text("Continuar em segundo plano")
+                    Text("Ao fechar a janela, o lote continua e o app fica na barra de menus.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $launchAtLogin) {
+                VStack(alignment: .leading) {
+                    Text("Abrir ao ligar o Mac")
+                    Text("Aparece em Ajustes do Sistema → Geral → Itens de Início.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .onChange(of: launchAtLogin) { _, newValue in
+                do {
+                    try LoginItem.set(newValue)
+                    loginError = LoginItem.needsApproval ? "Aprove o IMP Criativos em Ajustes do Sistema → Itens de Início." : nil
+                } catch {
+                    loginError = error.localizedDescription
+                    launchAtLogin = LoginItem.isEnabled
+                }
+            }
+            if let loginError {
+                HStack {
+                    WarningLabel(text: loginError)
+                    Button("Abrir Itens de Início") { LoginItem.openSystemSettings() }
+                }
+            }
+            Toggle("Avisar por notificação quando um lote terminar", isOn: $settings.notifyOnFinish)
+        }
+
+        Section("Saída") {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("Pasta padrão de saída")
+                    Text(settings.defaultOutputFolder).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Button("Alterar…") {
+                    if let url = Pickers.folder(title: "Pasta padrão de saída", start: settings.defaultOutputFolder) {
+                        settings.defaultOutputFolder = url.path
+                    }
+                }
+            }
+        }
+
+        Section {
+            Toggle(isOn: $settings.keepWarningNotices) {
+                VStack(alignment: .leading) {
+                    Text("Manter avisos 18+ e de jogo responsável")
+                    Text(settings.keepWarningNotices
+                         ? "Ligado: o app mantém o 18+, o \"Jogue com responsabilidade\" e advertências que já estão no criativo."
+                         : "Desligado: o app remove o 18+, o \"Jogue com responsabilidade\" e advertências na limpeza, e as variações não os recriam.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Avisos do criativo")
+        } footer: {
+            Text("Vale para os próximos lotes e para o que for refeito. Vem desligado de fábrica.")
+        }
+
+        Section("Sobre") {
+            LabeledContent("Feito para") {
+                Text(Niche.summary)
+            }
+            LabeledContent("Repositório") {
+                Link("github.com/\(AppInfo.updateRepo)", destination: URL(string: "https://github.com/\(AppInfo.updateRepo)")!)
+            }
+            LabeledContent("Dados locais") {
+                Button("Abrir pasta") { AppInfo.open(Paths.appSupport) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var ai: some View {
+        Section {
+            APIKeyRow(provider: .gemini, help: "Crie em aistudio.google.com → Get API key")
+            APIKeyRow(provider: .openai, help: "Crie em platform.openai.com → API keys")
+        } header: {
+            Text("Chaves de API")
+        } footer: {
+            Text("As chaves ficam salvas só neste Mac, num arquivo que apenas a sua conta do Mac consegue ler. Nunca vão para o GitHub nem para outro lugar. Cada pessoa usa as próprias chaves.")
+        }
+
+        Section {
+            ForEach(AIStage.allCases) { st in
+                StageAIRow(stage: st)
+                    .disabled(st == .planning && !settings.planningEnabled)
+                    .opacity(st == .planning && !settings.planningEnabled ? 0.5 : 1)
+            }
+            Toggle("Planejar cada criativo com IA mais forte (recomendado)", isOn: $settings.planningEnabled)
+            Picker("OpenAI — qualidade da imagem", selection: $settings.openaiQuality) {
+                Text("Baixa").tag("low"); Text("Média").tag("medium"); Text("Alta").tag("high")
+            }
+            Picker("Formato do criativo", selection: $settings.defaultFormat) {
+                ForEach(MetaFormat.allCases) { Text($0.label).tag($0) }
+            }
+            HStack(spacing: 10) {
+                Button {
+                    Task { await catalog.refresh() }
+                } label: {
+                    Label("Atualizar lista de modelos", systemImage: "arrow.clockwise")
+                }
+                .disabled(catalog.refreshing)
+                if catalog.refreshing {
+                    ProgressView().controlSize(.small)
+                } else if let d = catalog.lastUpdated {
+                    Text("Atualizada \(d.short)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Restaurar modelos padrão") { settings.resetModels() }
+            }
+            if let e = catalog.lastError { WarningLabel(text: e) }
+        } header: {
+            Text("Modelos de IA")
+        } footer: {
+            Text("Clique no modelo para escolher a plataforma e a versão de cada etapa, e qual IA assume se ela der erro. A lista já traz todos os modelos de cada plataforma que funcionam no app, mesmo sem chave; lançamentos novos que a sua chave enxergar aparecem no fim (\"Atualizar lista\"). O planejamento também interpreta as instruções do lote.")
+        }
+
+        Section {
+            LabeledContent("Gemini — por imagem (US$)") {
+                TextField("", value: $settings.priceGeminiImage, format: .number.precision(.fractionLength(3))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
+            }
+            LabeledContent("OpenAI — por imagem (US$)") {
+                TextField("", value: $settings.priceOpenAIImage, format: .number.precision(.fractionLength(3))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
+            }
+            LabeledContent("Checagem/análise (US$)") {
+                TextField("", value: $settings.priceAnalysis, format: .number.precision(.fractionLength(4))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
+            }
+            LabeledContent("Planejamento por criativo (US$)") {
+                TextField("", value: $settings.pricePlanning, format: .number.precision(.fractionLength(3))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
+            }
+        } header: {
+            Text("Tabela de preços (estimativa)")
+        } footer: {
+            Text("Usada só para estimar o custo antes do lote e somar o gasto. Ajuste conforme o preço atual do seu plano.")
+        }
+    }
+
+    @ViewBuilder
+    private var performance: some View {
+        Section("Processamento") {
+            Stepper(value: $settings.maxConcurrent, in: 1...8) {
+                Text("Criativos processados ao mesmo tempo: **\(settings.maxConcurrent)**")
+            }
+        }
+
+        SpeedSection()
+
+        Section {
+            Stepper(value: $settings.retryAttempts, in: 1...10) {
+                VStack(alignment: .leading) {
+                    Text("Tentativas em erro temporário: **\(settings.retryAttempts)**")
+                    Text("Esperas crescentes: ~2s, 5s, 10s, 20s, 40s… (respeita o tempo pedido pelo servidor).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $settings.fallbackEnabled) {
+                VStack(alignment: .leading) {
+                    Text("Trocar para a reserva automaticamente quando a IA principal falhar")
+                    Text("A etapa é refeita com a reserva escolhida em IA e chaves (erro, sobrecarga, modelo não encontrado…).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $settings.fallbackOnBlocked) {
+                VStack(alignment: .leading) {
+                    Text("Trocar também quando a imagem for bloqueada pelo filtro de conteúdo")
+                    Text("Útil quando uma IA recusa o criativo e a reserva aceita.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!settings.fallbackEnabled)
+            if settings.fallbackEnabled && AIStage.allCases.contains(where: { st in
+                settings.stage(st).backup.map { !APIKeyStore.hasKey($0.provider) } ?? false
+            }) {
+                WarningLabel(text: "Alguma reserva é de uma plataforma sem chave salva; nessa etapa não haverá troca.")
+            }
+        } header: {
+            Text("Erros e tentativas")
+        } footer: {
+            Text("Cada tentativa, troca de IA e erro fica registrado em Histórico.")
+        }
+    }
+
+    @ViewBuilder
+    private var updates: some View {
+        Section("Atualizações") {
+            LabeledContent("Versão instalada") { Text("\(AppInfo.version) (build \(AppInfo.build))").monospacedDigit() }
+            Toggle("Receber versões beta", isOn: $settings.includeBetaUpdates)
+            Toggle("Buscar atualização ao abrir o app", isOn: $settings.checkUpdatesOnLaunch)
+            UpdateRow()
+        }
+    }
+}
+
+/// Abas de Configurações.
+struct SettingsTabs: View {
+    @Binding var selection: SettingsTab
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(SettingsTab.allCases) { tab in
+                let on = selection == tab
+                Button { selection = tab } label: {
+                    Label(tab.label, systemImage: tab.symbol)
+                        .font(.system(size: 13, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.white : Color.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(on ? Brand.red : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Brand.surface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Brand.stroke))
     }
 }
 

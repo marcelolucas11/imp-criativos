@@ -248,7 +248,7 @@ final class StoryBatch: ObservableObject {
         // beta.29: zoom e limpeza em partes separadas (o compilador do Swift demora com uma interpolação longa demais)
         let zoomNote: String = opts.intensity != .off && opts.zoom ? " · zoom" : ""
         let cleanNote: String = opts.cleanMetadata ? "hash novo, sem metadados" : "metadados mantidos"
-        AppLog.info(.exportacao, "Otimizador em Lote: \(total) imagem(ns) × \(versions) versão(ões) → \(dest.lastPathComponent)",
+        AppLog.info(.exportacao, "Camuflador: \(total) imagem(ns) × \(versions) versão(ões) → \(dest.lastPathComponent)",
                     details: "Enquadramento: \(opts.fit.label) · Intensidade: \(opts.intensity.label) · Linhas: \(opts.linesEnabled ? "\(opts.lineStyle.label), \(opts.lineDirection.label.lowercased())" : "não") · Texturas: \(opts.texturePreset.label) · Formato: \(opts.format.label)\(opts.mirror ? " · espelhado" : "")" + zoomNote + " · " + cleanNote)
 
         runTask = Task { [weak self] in
@@ -313,12 +313,12 @@ final class StoryBatch: ObservableObject {
             if case let .failed(msg) = item.status { return "\(item.url.lastPathComponent): \(msg)" } else { return nil }
         }
         if failed > 0 || wasCancelled {
-            AppLog.warning(.exportacao, "Otimizador em Lote: \(text)", details: failures.isEmpty ? nil : failures.joined(separator: "\n"))
+            AppLog.warning(.exportacao, "Camuflador: \(text)", details: failures.isEmpty ? nil : failures.joined(separator: "\n"))
         } else {
-            AppLog.success(.exportacao, "Otimizador em Lote: \(text)", details: lastRunFolder?.path)
+            AppLog.success(.exportacao, "Camuflador: \(text)", details: lastRunFolder?.path)
         }
         if !NSApp.isActive {
-            Notifier.post(title: "Otimizador em Lote", body: text)
+            Notifier.post(title: "Camuflador", body: text)
         }
     }
 
@@ -353,7 +353,7 @@ final class StoryBatch: ObservableObject {
             zipping = false
             if let failure {
                 notice = "Não consegui criar o ZIP: \(failure)"
-                AppLog.error(.exportacao, "Otimizador em Lote: falha ao criar o ZIP", details: failure)
+                AppLog.error(.exportacao, "Camuflador: falha ao criar o ZIP", details: failure)
             } else {
                 notice = "ZIP salvo: \(target.lastPathComponent)"
                 AppInfo.reveal(target)

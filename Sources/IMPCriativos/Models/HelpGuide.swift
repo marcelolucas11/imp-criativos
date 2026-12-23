@@ -1,0 +1,113 @@
+import Foundation
+
+/// 1.0.0-beta.31: tutorial da aba Configurações → Como usar.
+/// Os textos são os mesmos de `HelpGuide.cs` (Windows); a paridade é conferida no CI (chave "guia").
+/// `{cmd}` e `{cmdshift}` viram o atalho de cada sistema.
+struct HelpTopic: Identifiable {
+    enum Kind: String { case key, batch, prompts, clean, stories, review, help, update, keyboard }
+
+    let kind: Kind
+    let title: String
+    let intro: String
+    let steps: [String]
+    let tip: String?
+
+    var id: String { kind.rawValue }
+}
+
+enum HelpGuide {
+    static let topics: [HelpTopic] = [
+        HelpTopic(kind: .key, title: "Antes de começar",
+                  intro: "Novo lote e Limpar logo usam IA e precisam de uma chave de API. O Camuflador roda no computador e não precisa de chave.",
+                  steps: [
+                      "Abra Configurações → IA e chaves.",
+                      "Crie a chave em aistudio.google.com (Gemini) ou platform.openai.com (OpenAI).",
+                      "Clique em Colar e depois em Salvar.",
+                      "Clique em Testar. Deve aparecer \"Chave funcionando\".",
+                  ],
+                  tip: "Com as duas chaves salvas, uma IA assume quando a outra falha."),
+        HelpTopic(kind: .batch, title: "Novo lote: criar variações",
+                  intro: "Limpa os criativos e cria versões diferentes de cada um.",
+                  steps: [
+                      "Arraste as imagens ou uma pasta para a área pontilhada, ou clique em Anexar.",
+                      "Escolha o conjunto em Prompts de variação e quantas variações quer por criativo.",
+                      "Se quiser algo só para este lote, escreva em Instruções, clique em Interpretar e confira como o app entendeu.",
+                      "Escolha o tamanho e o formato de saída.",
+                      "Confira o custo estimado na barra de baixo e clique em Iniciar lote.",
+                  ],
+                  tip: "Teste com 1 ou 2 imagens antes de rodar um lote grande."),
+        HelpTopic(kind: .prompts, title: "Prompts de variação",
+                  intro: "Cada conjunto guarda o que remover, as ideias de variação (eixos) e as instruções fixas. O botão fica dentro de Novo lote.",
+                  steps: [
+                      "Em Novo lote, clique em Editar prompts.",
+                      "Em O que remover, escreva os nomes exatos da marca, o @ e o site.",
+                      "Em Eixos de variação, marque ideias no Catálogo do app ou crie as suas em Meus eixos. A ordem da lista é a ordem de uso.",
+                      "Clique em Salvar e depois em Concluir.",
+                  ],
+                  tip: "Use Exportar para mandar um conjunto a outra pessoa e Importar para abrir um que você recebeu."),
+        HelpTopic(kind: .clean, title: "Limpar logo",
+                  intro: "Só tira o logo e os dados da empresa. Não cria variações.",
+                  steps: [
+                      "Arraste ou anexe as imagens.",
+                      "Veja a lista do que sai sempre: logo, nome, @, site, telefone, CNPJ e marca d'água.",
+                      "Para tirar mais alguma coisa, escreva em Algo mais para remover, clique em Interpretar e confira.",
+                      "Clique em Iniciar limpeza.",
+                  ],
+                  tip: "Escrever o nome exato da marca ajuda a limpeza a acertar. Use em criativos seus ou que você tem autorização para editar."),
+        HelpTopic(kind: .stories, title: "Camuflador",
+                  intro: "Prepara até 100 imagens em 1080×1920 para Stories, com ajustes de cor, textura e linhas. Roda no computador, sem IA e sem custo.",
+                  steps: [
+                      "Arraste as imagens ou uma pasta.",
+                      "Escolha o enquadramento: Preencher, Fundo desfocado ou Cor sólida.",
+                      "Ajuste a intensidade das variações, as linhas diagonais e as texturas. Cada parte tem a sua chave.",
+                      "Clique em Inspecionar Antes / Depois e dê zoom nos textos para ver se continuam legíveis.",
+                      "Escolha a pasta de saída e clique em Processar lote.",
+                  ],
+                  tip: "O Camuflador não muda as regras da Meta: o anúncio continua passando pela análise e precisa seguir as políticas dela."),
+        HelpTopic(kind: .review, title: "Revisar e baixar",
+                  intro: "Nada é exportado sem a sua aprovação.",
+                  steps: [
+                      "Abra o lote na lista Lotes, no menu da esquerda.",
+                      "Em cada imagem, aprove, refaça ou descarte. Ao refazer, dá para escrever o que corrigir.",
+                      "Para ir mais rápido, use Ações → Aprovar pendentes sem alerta.",
+                      "Clique em Baixar aprovados e escolha a pasta.",
+                  ],
+                  tip: "Olhe com atenção as imagens com alerta: a checagem achou um texto ou uma marca fora do esperado."),
+        HelpTopic(kind: .help, title: "Se algo der errado",
+                  intro: "A cor do aviso diz o que fazer.",
+                  steps: [
+                      "Amarelo é temporário: a IA está ocupada ou sem conexão. Clique em Tentar falhas de novo.",
+                      "Vermelho é definitivo: leia a mensagem e corrija a chave, o modelo ou a imagem.",
+                      "Para pedir ajuda, abra Histórico e clique em Copiar diagnóstico.",
+                  ],
+                  tip: nil),
+        HelpTopic(kind: .update, title: "Atualizar o app",
+                  intro: "As versões novas saem no GitHub e são instaladas por aqui.",
+                  steps: [
+                      "Abra Configurações → Atualizações e clique em Buscar atualização.",
+                      "Se houver versão nova, clique em Instalar e reiniciar.",
+                  ],
+                  tip: "Um lote em andamento é pausado e continua de onde parou."),
+        HelpTopic(kind: .keyboard, title: "Atalhos do teclado",
+                  intro: "Para chegar mais rápido em cada tela.",
+                  steps: [
+                      "{cmd}N abre Novo lote.",
+                      "{cmdshift}L abre Limpar logo.",
+                      "{cmdshift}O abre o Camuflador.",
+                      "{cmd}, abre Configurações.",
+                  ],
+                  tip: nil),
+    ]
+
+    /// Troca os marcadores de atalho pelos do Mac.
+    static func localized(_ s: String) -> String {
+        s.replacingOccurrences(of: "{cmdshift}", with: "⇧⌘").replacingOccurrences(of: "{cmd}", with: "⌘")
+    }
+
+    /// Texto corrido, sem trocar os marcadores (usado na paridade com o Windows).
+    static var plainText: String {
+        topics.map { t in
+            ([t.title, t.intro] + t.steps + [t.tip ?? ""]).joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
+}

@@ -65,7 +65,7 @@ final class JobRunner: ObservableObject {
         store.update(jobID) { $0.state = .running; $0.lastError = nil }
         AppLog.info(.lote, wasStarted ? "Lote retomado." : "Lote iniciado.",
                     details: """
-                    \(job.isCleanOnly ? "\(job.items.count) criativos · só limpeza (sem variações)" : "\(job.items.count) criativos · \(job.variationsPerItem) variações cada")\(job.isAxisTest ? " (teste de eixos: todos os eixos do cliente)" : "")\(job.skipsCleaning ? " · limpeza desligada (imagens já limpas)" : "") · saída \(job.sizeMode.label) \(job.format.label)
+                    \(job.isCleanOnly ? "\(job.items.count) criativos · só limpeza (sem variações)" : "\(job.items.count) criativos · \(job.variationsPerItem) variações cada")\(job.isAxisTest ? " (teste de eixos: todos os eixos do conjunto)" : "")\(job.skipsCleaning ? " · limpeza desligada (imagens já limpas)" : "") · saída \(job.sizeMode.label) \(job.format.label)
                     IA do lote — \(Self.providerSummary(job))
                     \(settings.summary)
                     """,
@@ -202,7 +202,7 @@ final class JobRunner: ObservableObject {
         // 1.0.0-beta.20: só limpeza não usa a IA das variações; limpeza desligada não usa a IA da limpeza
         let required = Self.requiredProviders(job)
         if let missing = required.first(where: { !APIKeyStore.hasKey($0) }) {
-            let msg = "Chave do \(missing.label) não configurada. Vá em Configurações → Chaves de API."
+            let msg = "Chave do \(missing.label) não configurada. Vá em Configurações → IA e chaves."
             store.update(jobID) { $0.state = .paused; $0.lastError = msg }
             AppLog.error(.lote, "Lote pausado: \(msg)", jobID: jobID, jobName: job.name)
             return
@@ -443,7 +443,7 @@ final class JobRunner: ObservableObject {
                 if error.aiKind == .temporary || error.aiKind == .rateLimit {
                     plannerCooldown[choice] = Date().addingTimeInterval(Self.plannerCooldownSeconds)
                 } else if error.aiKind == .model || error.aiKind == .badRequest {
-                    ctx.log(.warning, "o modelo \(choice.label) não foi aceito. Confira em Configurações → Modelos de IA.",
+                    ctx.log(.warning, "o modelo \(choice.label) não foi aceito. Confira em Configurações → IA e chaves.",
                             details: error.aiDetails)
                 }
             }

@@ -3,7 +3,7 @@ import SwiftUI
 // 1.0.0-beta.18: janelas para escolher os eixos de variação de um cliente.
 // - Catálogo do app: os 50 eixos que vêm com o programa, com família, o que muda e risco de texto.
 // - Meus eixos: biblioteca de eixos criados pelo usuário (vale para todos os clientes).
-// Marcar a bolinha coloca o eixo na lista do cliente; desmarcar tira. Só grava ao Salvar o perfil.
+// Marcar a bolinha coloca o eixo na lista do conjunto; desmarcar tira. Só grava ao Salvar o perfil.
 
 /// Bolinha de seleção: vazia = fora da lista; marcada = na lista.
 struct SelectDot: View {
@@ -20,7 +20,7 @@ struct SelectDot: View {
         }
         .buttonStyle(.borderless)
         .disabled(disabled)
-        .help(on ? "Na lista do cliente — clique para tirar" : "Fora da lista — clique para colocar")
+        .help(on ? "Na lista do conjunto — clique para tirar" : "Fora da lista — clique para colocar")
     }
 }
 
@@ -97,7 +97,7 @@ struct AxisCatalogSheet: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Catálogo de eixos do app").font(.title2.bold())
-                    Text("Marque a bolinha para colocar o eixo na lista do cliente; desmarque para tirar.")
+                    Text("Marque a bolinha para colocar o eixo na lista do conjunto; desmarque para tirar.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -148,7 +148,7 @@ struct AxisCatalogSheet: View {
 
             Divider()
             HStack {
-                Text("As mudanças entram na lista do cliente. Clique em Salvar no perfil para gravar.")
+                Text("As mudanças entram na lista do conjunto. Clique em Salvar para gravar.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Concluir") { dismiss() }
@@ -256,7 +256,7 @@ struct CustomAxesSheet: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Meus eixos").font(.title2.bold())
-                    Text("Eixos criados por você, para usar em qualquer cliente. Marque a bolinha para colocar na lista do cliente.")
+                    Text("Eixos criados por você, para usar em qualquer conjunto. Marque a bolinha para colocar na lista do conjunto.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -302,7 +302,7 @@ struct CustomAxesSheet: View {
                     if library.axes.isEmpty {
                         VStack(spacing: 6) {
                             Text("Você ainda não tem eixos personalizados.").font(.headline)
-                            Text("Clique em Novo eixo, ou escreva um eixo na lista de um cliente e salve: ele aparece aqui.")
+                            Text("Clique em Novo eixo, ou escreva um eixo na lista de um conjunto e salve: ele aparece aqui.")
                                 .foregroundStyle(.secondary)
                         }
                         .padding(40)
@@ -314,7 +314,7 @@ struct CustomAxesSheet: View {
 
             Divider()
             HStack {
-                Text("Editar aqui muda o eixo na biblioteca e na lista deste cliente. Clique em Salvar no perfil para gravar o cliente.")
+                Text("Editar aqui muda o eixo na biblioteca e na lista deste conjunto. Clique em Salvar para gravar o conjunto.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Concluir") { dismiss() }
@@ -331,7 +331,7 @@ struct CustomAxesSheet: View {
                 toDelete = nil
             }
         } message: {
-            Text("Clientes que já usam este eixo continuam com ele na lista; desmarque a bolinha para tirar deste cliente.")
+            Text("Conjuntos que já usam este eixo continuam com ele na lista; desmarque a bolinha para tirar deste conjunto.")
         }
     }
 

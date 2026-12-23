@@ -106,6 +106,13 @@ public sealed class AppSettings : INotifyPropertyChanged
     /// </summary>
     public bool KeepWarningNotices { get => B(Niche.KeepNoticesKey); set => SetB(Niche.KeepNoticesKey, value); }
 
+    /// <summary>1.0.0-beta.31: instruções salvas do módulo "Limpar logo" (antes ficavam no perfil do cliente).</summary>
+    public List<string> SavedCleanInstructions
+    {
+        get => d.GetObject<List<string>>("savedCleanInstructions") ?? new List<string>();
+        set { d.SetObject("savedCleanInstructions", value); Notify(); }
+    }
+
     // Preços estimados (US$) — só para a estimativa e o contador de gasto
     public double PriceGeminiImage { get => d.GetDouble("priceGeminiImage"); set => SetD("priceGeminiImage", value); }
     public double PriceOpenAIImage { get => d.GetDouble("priceOpenAIImage"); set => SetD("priceOpenAIImage", value); }

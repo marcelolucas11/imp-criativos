@@ -85,12 +85,17 @@ struct ClientProfile: Codable, Identifiable, Hashable {
         usesLegacyDefaultAxes || Self.outdatedDefaultFingerprints.contains(Self.fingerprint(axes))
     }
 
-    static func newProfile(named name: String = "Novo cliente") -> ClientProfile {
+    static func newProfile(named name: String = "Novo conjunto") -> ClientProfile {
         ClientProfile(name: name,
                       removeItems: defaultRemoveItems,
                       axes: defaultAxes,
                       defaultVariations: 4,
                       extraInstructions: "")
+    }
+
+    /// 1.0.0-beta.31: conjunto interno do módulo "Limpar logo", que não usa os Prompts de variação (não aparece na lista).
+    static var cleanLogo: ClientProfile {
+        ClientProfile(name: "Limpar logo", removeItems: defaultRemoveItems, axes: [], defaultVariations: 1, extraInstructions: "")
     }
 
     /// Nomes do perfil de exemplo, que precisam ser trocados pelos reais.

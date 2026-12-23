@@ -47,7 +47,10 @@ put("forbidden.found", ForbiddenTerms.found(in: "Jogue AVI ATOR agora! fera", te
 put("forbidden.strip", ForbiddenTerms.strip(["AVIATOR"], from: "GOSTA DE AVIATOR ?\nAVIATOR\nJOGUE  JÁ"))
 put("forbidden.normalize", ForbiddenTerms.normalize("Ação — ＡＢＣ @Marca.com!"))
 
-// sorteio do Otimizador em Lote
+// 1.0.0-beta.31: tutorial da aba Como usar
+put("guia", HelpGuide.plainText)
+
+// sorteio do Camuflador
 var cases: [(String, StoryOptions)] = []
 for i in StoryIntensity.allCases {
     var o = StoryOptions(); o.intensity = i

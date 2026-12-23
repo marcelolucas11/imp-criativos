@@ -86,7 +86,7 @@ public static class ProviderFactory
     {
         if (Override != null) return Override(choice, config);
         var key = ApiKeyStore.Load(choice.Provider)
-                  ?? throw new AIError($"Chave do {choice.Provider.Label()} não configurada. Vá em Configurações → Chaves de API.", AIErrorKind.Auth);
+                  ?? throw new AIError($"Chave do {choice.Provider.Label()} não configurada. Vá em Configurações → IA e chaves.", AIErrorKind.Auth);
         return choice.Provider == ProviderKind.Gemini
             ? new GeminiProvider(key, choice.Model, choice.Model, config.GeminiImageSize)
             : new OpenAIProvider(key, choice.Model, choice.Model, config.OpenaiQuality);

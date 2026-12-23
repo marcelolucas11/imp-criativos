@@ -30,12 +30,15 @@ struct IMPCriativosApp: App {
                     .keyboardShortcut("n", modifiers: .command)
                 Button("Limpar logo") { model.selection = .cleanOnly }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
-                Button("Otimizador em Lote (Stories 9:16)") { model.selection = .storyOptimizer }
+                Button("Camuflador") { model.selection = .storyOptimizer }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .help) {
+                Button("Como usar o IMP Criativos") { model.openSettings(.help) }
             }
             CommandGroup(after: .appInfo) {
                 Button("Buscar atualização…") {
-                    model.selection = .settings
+                    model.openSettings(.updates)
                     let beta = model.settings.includeBetaUpdates
                     Task { await model.updater.check(includeBeta: beta) }
                 }

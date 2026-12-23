@@ -1,10 +1,14 @@
 import SwiftUI
 import AppKit
 
+/// Cores do app. No Windows, as mesmas ficam em `Brand` (UI/UI.cs).
 enum Brand {
     static let red = Color(red: 1.0, green: 0.2, blue: 0.2)
-    static let surface = Color(white: 0.11)
-    static let surfaceRaised = Color(white: 0.15)
+    static let background = Color(red: 0.055, green: 0.055, blue: 0.067)
+    /// Cabeçalho do lote, coluna de listas e barra de ação.
+    static let bar = Color(red: 0.078, green: 0.078, blue: 0.094)
+    static let surface = Color(red: 0.102, green: 0.102, blue: 0.122)
+    static let surfaceRaised = Color(red: 0.149, green: 0.149, blue: 0.176)
     static let stroke = Color.white.opacity(0.08)
     static let warning = Color(red: 1.0, green: 0.72, blue: 0.2)
     static let success = Color(red: 0.3, green: 0.85, blue: 0.5)
@@ -17,8 +21,8 @@ struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Brand.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Brand.stroke))
+            .background(Brand.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Brand.stroke))
     }
 }
 
@@ -26,11 +30,14 @@ struct PageHeader: View {
     let title: String
     var subtitle: String? = nil
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 26, weight: .bold))
-            if let subtitle { Text(subtitle).foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 28, weight: .bold))
+            if let subtitle {
+                Text(subtitle).font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 6)
     }
 }
 
