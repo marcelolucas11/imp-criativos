@@ -4,6 +4,7 @@ using IMPCriativos.Core.Imaging;
 using IMPCriativos.Core.Pipeline;
 using IMPCriativos.Core.Storage;
 using IMPCriativos.Core.Story;
+using IMPCriativos.Core.Util;
 
 namespace IMPCriativos.Core.Video;
 
@@ -21,6 +22,7 @@ public sealed class VideoBatch
 
     private const string OptionsKey = "videoEditor.options";
     private const string FolderKey = "videoEditor.outputFolder";
+    private const string PresetsKey = "videoEditor.presets";
 
     public sealed class Item
     {
@@ -47,7 +49,7 @@ public sealed class VideoBatch
     private Guid? _selectedID;
     private VideoMoment _moment = VideoMoment.Main;
     private double _previewTime = 1;
-    private int _previewCover = 1;
+    private int _previewVersion = 1;
     private CancellationTokenSource? _runCts, _previewCts, _clipCts;
     private DateTime _lastTick;
 
@@ -58,20 +60,13 @@ public sealed class VideoBatch
     private VideoBatch()
     {
         _options = Preferences.Shared.GetObject<VideoOptions>(OptionsKey) ?? new VideoOptions();
-        ForgetMissingFiles(_options);
+        // capa, final, logo ou trilha que saíram do lugar desde a última vez não voltam
+        VideoPresets.ForgetMissing(_options, File.Exists);
+        Presets = Preferences.Shared.GetObject<List<VideoPreset>>(PresetsKey) ?? new();
         var saved = Preferences.Shared.GetString(FolderKey);
         OutputFolder = saved != null && Directory.Exists(saved)
             ? saved
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-    }
-
-    /// <summary>Capa, final, logo ou trilha que saíram do lugar desde a última vez não voltam.</summary>
-    private static void ForgetMissingFiles(VideoOptions o)
-    {
-        o.CoverFiles = o.CoverFiles.Where(File.Exists).ToList();
-        if (o.EndFile != null && !File.Exists(o.EndFile)) o.EndFile = null;
-        if (o.LogoFile != null && !File.Exists(o.LogoFile)) o.LogoFile = null;
-        if (o.MusicFile != null && !File.Exists(o.MusicFile)) o.MusicFile = null;
     }
 
     public List<Item> Items { get { lock (_lock) return _items.ToList(); } }
@@ -85,8 +80,8 @@ public sealed class VideoBatch
             {
                 if (value.Equals(_options)) return;
                 _options = value.Clone();
-                var covers = Math.Max(1, _options.Covers.Count);
-                if (_previewCover > covers) _previewCover = covers;
+                var versions = Math.Max(1, _options.Versions);
+                if (_previewVersion > versions) _previewVersion = versions;
                 if (_moment == VideoMoment.Cover && _options.Covers.Count == 0) _moment = VideoMoment.Main;
                 if (_moment == VideoMoment.End && (!_options.UsesEnd || _options.EndFile == null)) _moment = VideoMoment.Main;
             }
@@ -120,6 +115,9 @@ public sealed class VideoBatch
     public int ProcessedOutputs { get; private set; }
     public int WrittenOutputs { get; private set; }
     public string? Notice { get; set; }
+    private readonly List<VideoReportRow> _report = new();
+    /// <summary>Conferência dos arquivos do último lote (hash e metadados).</summary>
+    public List<VideoReportRow> Report { get { lock (_report) return _report.ToList(); } }
 
     public Guid? SelectedID
     {
@@ -141,6 +139,41 @@ public sealed class VideoBatch
     public double OverallProgress
     {
         get { lock (_lock) return _items.Count == 0 ? 0 : _items.Average(i => i.Status.IsFinished ? 1 : i.Progress); }
+    }
+
+    // MARK: - Presets
+
+    public List<VideoPreset> Presets { get; private set; }
+
+    private void Keep(List<VideoPreset> list)
+    {
+        Presets = list;
+        Preferences.Shared.SetObject(PresetsKey, list);
+    }
+
+    public void SavePreset(string name)
+    {
+        if (VideoPresets.Problem(Presets, name) is string why) { Notice = why; Notify(); return; }
+        Keep(VideoPresets.Save(Presets, name, Options));
+        Notice = $"Preset salvo: {VideoPresets.Clean(name)}.";
+        Notify();
+    }
+
+    public void ApplyPreset(VideoPreset preset)
+    {
+        if (Running) return;
+        var o = preset.Options.Clone();
+        var gone = VideoPresets.ForgetMissing(o, File.Exists);
+        Options = o;
+        Notice = gone.Count == 0 ? $"Preset aplicado: {preset.Name}."
+            : $"Preset aplicado: {preset.Name}. Estes arquivos não estão mais no lugar: {string.Join(", ", gone)}.";
+        Notify();
+    }
+
+    public void RemovePreset(VideoPreset preset)
+    {
+        Keep(VideoPresets.Remove(Presets, preset.Name));
+        Notify();
     }
 
     // MARK: - Lista
@@ -236,6 +269,7 @@ public sealed class VideoBatch
         lock (_lock) _items.Clear();
         _selectedID = null;
         LastRunFolder = null;
+        lock (_report) _report.Clear();
         Notice = null;
         ProcessedOutputs = WrittenOutputs = TotalOutputs = 0;
         RefreshPreview();
@@ -258,7 +292,7 @@ public sealed class VideoBatch
         ProcessedOutputs = WrittenOutputs = TotalOutputs = 0;
     }
 
-    // MARK: - Arquivos de apoio (capa, final, logo)
+    // MARK: - Arquivos de apoio (capa, final, logo, textos)
 
     private readonly Dictionary<string, (string Png, int W, int H)> _images = new();
     private readonly Dictionary<string, VideoInfo> _ends = new();
@@ -284,12 +318,38 @@ public sealed class VideoBatch
         finally { if (!ReferenceEquals(flat, loaded)) flat.Dispose(); }
     }
 
+    private readonly Dictionary<string, (string Png, int W, int H)> _drawings = new();
+
+    /// <summary>Um texto desenhado em PNG no tamanho da saída. Null se não houver nada para mostrar.</summary>
+    private VideoTextPicture? Drawing(string text, VideoTextSlot slot, VideoOptions o, (int W, int H) frame)
+    {
+        var layer = o[slot];
+        var style = layer.Copy();
+        // o que não muda o desenho não entra na chave
+        style.Texts = new() { text };
+        style.Position = style.Start = style.Seconds = 0;
+        style.Fade = false;
+        var key = $"{Json.Serialize(style, indented: false)}|{frame.W}x{frame.H}|{o.TextSafe}";
+        (string Png, int W, int H) made;
+        lock (_drawings) _drawings.TryGetValue(key, out made);
+        if (made.Png == null || !File.Exists(made.Png))
+        {
+            using var image = VideoText.Draw(text, layer, frame, o.TextSafe);
+            if (image == null) return null;
+            var png = Path.Combine(TempFolder, $"{Guid.NewGuid():N}.png");
+            File.WriteAllBytes(png, ImageTools.EncodePng(image) ?? throw new VideoFailure($"Não consegui preparar o texto de {slot.Label()}."));
+            made = (png, image.Width, image.Height);
+            lock (_drawings) _drawings[key] = made;
+        }
+        return new VideoTextPicture { Path = made.Png, Size = (made.W, made.H), Layer = layer, Slot = slot };
+    }
+
     /// <summary>Junta tudo o que um vídeo precisa para ser montado.</summary>
-    internal async Task<VideoSources> Sources(VideoOptions o, string path, VideoInfo info, string? cover, CancellationToken ct)
+    internal async Task<VideoSources> Sources(VideoOptions o, string path, VideoInfo info, VideoVersion version, int index, CancellationToken ct)
     {
         var s = new VideoSources { Main = path, Info = info };
         if (o.Mode == VideoMode.Clean) return s;
-        if (cover != null)
+        if (o.CoverFor(version, index) is string cover)
         {
             var c = Image(cover, opaque: true);
             s = s with { Cover = c.Png, CoverSize = (c.W, c.H) };
@@ -313,20 +373,14 @@ public sealed class VideoBatch
             }
         }
         if (o.UsesLogo && o.LogoFile is string logo) s = s with { Logo = Image(logo, opaque: false).Png };
-        if (o.UsesMusic && o.MusicFile is string music)
+        foreach (var slot in VideoLabels.All<VideoTextSlot>())
+            if (o.TextFor(version, slot) is string text && Drawing(text, slot, o, VideoPlan.Size(o, info)) is VideoTextPicture p) s.Texts.Add(p);
+        if (o.MusicFor(version) is string music)
         {
             if (!File.Exists(music)) throw new VideoFailure("A trilha não está mais no lugar.");
             s = s with { Music = music };
         }
         return s;
-    }
-
-    /// <summary>Capa do vídeo na posição <paramref name="index"/> (a partir de 0), versão <paramref name="version"/> (a partir de 1).</summary>
-    private static string? CoverFor(VideoOptions o, int index, int version)
-    {
-        var covers = o.Covers;
-        if (covers.Count == 0) return null;
-        return o.CoverUse == VideoCoverUse.All ? covers[Math.Clamp(version - 1, 0, covers.Count - 1)] : covers[index % covers.Count];
     }
 
     // MARK: - Fila
@@ -341,7 +395,8 @@ public sealed class VideoBatch
         }
     }
 
-    private sealed record Work(Guid Id, string Path, int Index, string? Cover, string Name);
+    /// <summary><c>CoverName</c>: nome do JPG da capa, só na primeira versão que usa cada capa.</summary>
+    private sealed record Work(Guid Id, string Path, int Index, VideoVersion Version, string Name, string? CoverName);
 
     /// <summary>Começa o lote. Devolve a tarefa (o teste de fumaça espera por ela).</summary>
     public Task Start()
@@ -368,16 +423,27 @@ public sealed class VideoBatch
 
         var o = Options;
         var items = Items;
-        var versions = o.Versions;
-        var several = versions > 1;
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = o.VersionList;
+        var versions = list.Count;
+        HashSet<string> used = new(StringComparer.OrdinalIgnoreCase), usedCovers = new(StringComparer.OrdinalIgnoreCase);
         var jobs = new List<Work>();
         for (var i = 0; i < items.Count; i++)
-            for (var v = 1; v <= versions; v++)
+        {
+            var original = Path.GetFileNameWithoutExtension(items[i].Path);
+            foreach (var v in list)
             {
-                var name = VideoNames.Base(i + 1, items.Count, o, Path.GetFileNameWithoutExtension(items[i].Path), several ? v : null);
-                jobs.Add(new Work(items[i].Id, items[i].Path, i, CoverFor(o, i, v), VideoNames.Unique(name, used)));
+                var name = VideoNames.Base(i + 1, items.Count, o, original, VideoNames.Tail(o, v));
+                string? coverName = null;
+                if (o.CoverImage && o.Covers.Count > 0 && v == new VideoVersion(v.Cover))
+                {
+                    var tail = VideoNames.CoverTail(o, v);
+                    coverName = VideoNames.Unique(VideoNames.Base(i + 1, items.Count, o, original, tail.Length == 0 ? "_capa" : tail), usedCovers);
+                }
+                jobs.Add(new Work(items[i].Id, items[i].Path, i, v, VideoNames.Unique(name, used), coverName));
             }
+        }
+        lock (_report) _report.Clear();
+        _originals = new();
         TotalOutputs = jobs.Count;
         var started = DateTime.UtcNow;
         AppLog.Info(LogCategory.Exportacao, $"Editor de vídeo: {items.Count} vídeo(s) → {jobs.Count} arquivo(s) em {Path.GetFileName(dest)}", details: Summary(o));
@@ -408,6 +474,7 @@ public sealed class VideoBatch
                 catch (Exception e) { Update(job.Id, false, i => i.Status = StoryBatch.Status.Failed(e.Message)); }
                 return null;
             }, (object _) => Task.CompletedTask, ct).ConfigureAwait(false);
+            SaveReport(jobs.Select(j => j.Name).ToList(), dest);
             FinishRun(started);
         });
     }
@@ -418,18 +485,60 @@ public sealed class VideoBatch
         lock (_lock) info = _items.FirstOrDefault(i => i.Id == job.Id)?.Info;
         info ??= await VideoTools.Probe(job.Path, ct).ConfigureAwait(false);
         if (VideoPlan.Problem(info, o.Mode) is string problem) throw new VideoFailure(problem);
-        var s = await Sources(o, job.Path, info, job.Cover, ct).ConfigureAwait(false);
+        var s = await Sources(o, job.Path, info, job.Version, job.Index, ct).ConfigureAwait(false);
         var clean = o.Mode == VideoMode.Clean;
         var output = Path.Combine(dest, job.Name + "." + (clean ? VideoPlan.CleanContainer(info).Ext : "mp4"));
         var duration = clean ? info.Duration : VideoPlan.Plan(o, s).Duration;
         await VideoTools.Write(output, temp => clean ? VideoPlan.Clean(info, job.Path, temp) : VideoPlan.Render(o, s, temp), duration,
             p => Tick(job.Id, p, versions), ct).ConfigureAwait(false);
-        if (!clean && s.Cover != null && o.CoverImage)
+        if (!clean && s.Cover != null && job.CoverName != null)
         {
-            var jpg = Path.Combine(dest, job.Name + (versions > 1 ? ".jpg" : "_capa.jpg"));
+            var jpg = Path.Combine(dest, job.CoverName + ".jpg");
             await VideoTools.Write(jpg, temp => VideoPlan.CoverImage(o, s, temp), 0, null, ct).ConfigureAwait(false);
         }
+        await Verify(job.Path, output, clean || o.CleanMetadata, ct).ConfigureAwait(false);
         return (output, VideoPlan.Describe(o, s) + " · " + VideoPlan.Megabytes(new FileInfo(output).Length));
+    }
+
+    // MARK: - Relatório
+
+    /// <summary>Hash dos originais do lote atual: um cálculo por vídeo, não por versão.</summary>
+    private Dictionary<string, Task<VideoHashes>> _originals = new();
+
+    /// <summary>Lê o arquivo gravado de volta: hash antes e depois e o que sobrou de metadados.</summary>
+    private async Task Verify(string source, string output, bool cleaned, CancellationToken ct)
+    {
+        Task<VideoHashes>? original;
+        lock (_report)
+        {
+            if (!_originals.TryGetValue(source, out original)) _originals[source] = original = Task.Run(() => VideoReport.Hashes(source));
+        }
+        var row = new VideoReportRow { Source = Path.GetFileName(source), Output = Path.GetFileName(output), Cleaned = cleaned };
+        // o vídeo já está gravado: uma falha aqui aparece no relatório, não como erro do vídeo
+        try
+        {
+            row = row with { Before = await original.ConfigureAwait(false), After = await VideoReport.Hashes(output, ct).ConfigureAwait(false) };
+            if (cleaned) row = row with { Leftovers = await VideoReport.Check(output, ct).ConfigureAwait(false) };
+        }
+        catch (OperationCanceledException) { row = row with { Problem = "lote cancelado" }; }
+        catch (Exception e) { row = row with { Problem = e.Message }; }
+        lock (_report) _report.Add(row);
+    }
+
+    /// <summary>Põe as linhas na ordem dos arquivos e grava a planilha na pasta do lote.</summary>
+    private void SaveReport(List<string> names, string folder)
+    {
+        List<VideoReportRow> rows;
+        lock (_report)
+        {
+            var sorted = _report.OrderBy(r => names.IndexOf(Path.GetFileNameWithoutExtension(r.Output))).ToList();
+            _report.Clear();
+            _report.AddRange(sorted);
+            rows = sorted;
+        }
+        if (rows.Count == 0) return;
+        try { File.WriteAllText(Path.Combine(folder, VideoReport.FileName), VideoReport.Csv(rows), new System.Text.UTF8Encoding(false)); }
+        catch (Exception e) { AppLog.Warning(LogCategory.Exportacao, "Editor de vídeo: não consegui gravar o relatório", details: e.Message); }
     }
 
     /// <summary>Progresso de um arquivo em gravação (avisa a tela no máximo 5 vezes por segundo).</summary>
@@ -453,6 +562,8 @@ public sealed class VideoBatch
         var parts = new List<string> { $"Formato: {o.Format.Label()} ({o.Fit.Label()})" };
         if (o.Covers.Count > 0) parts.Add($"Capas: {o.Covers.Count} ({o.CoverTime.Label()})");
         if (o.UsesEnd) parts.Add($"Final: {Path.GetFileName(o.EndFile ?? "")} ({o.Join.Label()})");
+        var texts = VideoLabels.All<VideoTextSlot>().Sum(slot => o.Written(slot).Count);
+        if (texts > 0) parts.Add($"Textos: {texts}");
         if (o.Limit != VideoLimit.None) parts.Add($"Limite: {o.Limit.Label()}");
         if (o.UsesLogo) parts.Add("Logo ou selo");
         parts.Add($"Som: {o.Sound.Label()}");
@@ -499,7 +610,8 @@ public sealed class VideoBatch
             : $"{done} de {count} vídeos prontos em {seconds}s";
         if (failed > 0) text += $" · {failed} com erro";
         if (wasCancelled) text += " · lote cancelado";
-        Notice = text + ".";
+        var checkedFiles = VideoReport.Summary(Report);
+        Notice = text + "." + (checkedFiles.Length == 0 ? "" : " " + checkedFiles);
         var failures = Items.Where(i => i.Status.Kind == StoryBatch.StatusKind.Failed).Select(i => $"{i.FileName}: {i.Status.Message}").ToList();
         if (failed > 0 || wasCancelled)
             AppLog.Warning(LogCategory.Exportacao, $"Editor de vídeo: {text}", details: failures.Count == 0 ? null : string.Join("\n", failures));
@@ -558,12 +670,14 @@ public sealed class VideoBatch
         set { if (_previewTime == value) return; _previewTime = value; RefreshPreview(); }
     }
 
-    /// <summary>Capa mostrada na prévia (1…capas), quando cada vídeo sai com todas.</summary>
-    public int PreviewCover
+    /// <summary>Versão mostrada na prévia (1…versões): combinação de capa, textos e trilha.</summary>
+    public int PreviewVersion
     {
-        get => _previewCover;
-        set { if (_previewCover == value) return; _previewCover = value; RefreshPreview(); Notify(); }
+        get => _previewVersion;
+        set { if (_previewVersion == value) return; _previewVersion = value; RefreshPreview(); Notify(); }
     }
+
+    private VideoVersion ShownVersion(VideoOptions o) => o.VersionList[Math.Clamp(_previewVersion - 1, 0, o.Versions - 1)];
 
     /// <summary>Redesenha o antes/depois do vídeo selecionado com as opções atuais.</summary>
     public void RefreshPreview()
@@ -589,7 +703,7 @@ public sealed class VideoBatch
         var o = Options;
         var moment = _moment;
         var time = _previewTime;
-        var cover = CoverFor(o, index, _previewCover);
+        var version = ShownVersion(o);
         PreviewLoading = true;
         var cts = new CancellationTokenSource();
         _previewCts = cts;
@@ -608,7 +722,7 @@ public sealed class VideoBatch
                 var at = o.Mode == VideoMode.Clean ? time : o.TrimStart + time * o.Speed;
                 before = await VideoTools.Run("ffmpeg", VideoPlan.SourceFrame(info, item.Path, at, 960), ct: ct).ConfigureAwait(false);
                 if (VideoPlan.Problem(info, o.Mode) is string problem) throw new VideoFailure(problem);
-                var s = await Sources(o, item.Path, info, cover, ct).ConfigureAwait(false);
+                var s = await Sources(o, item.Path, info, version, index, ct).ConfigureAwait(false);
                 summary = VideoPlan.Describe(o, s);
                 notes = VideoPlan.Notes(o, s);
                 after = o.Mode == VideoMode.Clean ? before
@@ -659,7 +773,7 @@ public sealed class VideoBatch
         try
         {
             if (VideoPlan.Problem(info, VideoMode.Edit) is string problem) throw new VideoFailure(problem);
-            var s = await Sources(o, item.Path, info, CoverFor(o, index, _previewCover), ct).ConfigureAwait(false);
+            var s = await Sources(o, item.Path, info, ShownVersion(o), index, ct).ConfigureAwait(false);
             var plain = o.Mode == VideoMode.Clean ? new VideoOptions { Format = VideoFormat.Original } : o;
             var path = Path.Combine(TempFolder, $"previa_{Guid.NewGuid():N}.mp4");
             await VideoTools.Write(path, temp => VideoPlan.Render(plain, s, temp, preview: true), VideoPlan.Plan(plain, s).Duration, p =>

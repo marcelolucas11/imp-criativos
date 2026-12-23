@@ -4,18 +4,24 @@ import AppKit
 /// 1.0.0-beta.32: aba "Editor de vídeo". Mesma estrutura do Camuflador: vídeos em cima, opções à esquerda,
 /// prévia à direita, barra embaixo. Tudo no Mac, sem IA.
 struct VideoEditorView: View {
-    @ObservedObject private var batch = VideoBatch.shared
+    @ObservedObject var batch = VideoBatch.shared
     @State private var dropTargeted = false
     @State private var showPlayer = false
+    @State private var showReport = false
+    // usados em VideoTextSection.swift
+    @State var presetName = ""
+    @State var styleOpen: Set<VideoTextSlot> = VideoEditorView.stylesOpenAtStart
+    /// Quadros de estilo já abertos (só o roteiro de capturas do CI muda isto).
+    static var stylesOpenAtStart: Set<VideoTextSlot> = []
     @AppStorage("videoEditor.safeArea") private var showSafeArea = false
 
-    private var o: VideoOptions { batch.options }
+    var o: VideoOptions { batch.options }
 
     var body: some View {
         ScrollView {
             PageColumn(maxWidth: 1120, spacing: 18) {
                 PageHeader(title: "Editor de vídeo",
-                           subtitle: "Até \(VideoBatch.maxItems) vídeos por vez: capa no primeiro frame, vídeo no final, formato, corte, logo, som e limpeza de metadados. Roda no Mac, sem internet, sem IA e sem custo.")
+                           subtitle: "Até \(VideoBatch.maxItems) vídeos por vez: capa no primeiro frame, textos na tela, vídeo no final, formato, corte, logo, som e limpeza de metadados. Roda no Mac, sem internet, sem IA e sem custo.")
 
                 filesCard
                 if let notice = batch.notice {
@@ -32,6 +38,7 @@ struct VideoEditorView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { runBar }
         .sheet(isPresented: $showPlayer) { VideoPreviewSheet() }
+        .sheet(isPresented: $showReport) { VideoReportSheet() }
     }
 
     // MARK: - Vídeos
@@ -98,8 +105,10 @@ struct VideoEditorView: View {
                 hint(o.mode.hint)
             }
             if o.mode == .edit {
+                presetSection
                 formatSection
                 coverSection
+                textSection
                 endSection
                 cutSection
                 pictureSection
@@ -117,7 +126,7 @@ struct VideoEditorView: View {
             hint(o.format.hint)
             SegmentedRow("Enquadramento") { segmented("Enquadramento", $batch.options.fit, VideoFit.allCases) { $0.label } }
             hint(o.fit.hint)
-            if o.fit == .solid { ColorPicker("Cor de fundo", selection: colorBinding, supportsOpacity: false) }
+            if o.fit == .solid { ColorPicker("Cor de fundo", selection: color($batch.options.backColor), supportsOpacity: false) }
         }
     }
 
@@ -168,7 +177,11 @@ struct VideoEditorView: View {
             slider("Brilho", $batch.options.brightness, VideoOptions.adjustRange, step: 1, text: signed)
             slider("Contraste", $batch.options.contrast, VideoOptions.adjustRange, step: 1, text: signed)
             slider("Saturação", $batch.options.saturation, VideoOptions.adjustRange, step: 1, text: signed)
+            slider("Tons médios", $batch.options.gamma, VideoOptions.adjustRange, step: 1, text: signed)
             Toggle("Mais nitidez", isOn: $batch.options.sharpen)
+            slider("Zoom", $batch.options.zoom, VideoOptions.zoomRange, step: 1) { decimal("%.0f%%", $0) }
+            hint(VideoLabels.zoomHint)
+            toggle("Espelhar", $batch.options.mirror, VideoLabels.mirrorHint, color: o.mirror ? Brand.warning : .secondary)
         }
     }
 
@@ -199,8 +212,15 @@ struct VideoEditorView: View {
             segmented("Som", $batch.options.sound, VideoSound.allCases) { $0.label }
             hint(o.sound.hint)
             if o.usesMusic {
-                FileSlot(file: $batch.options.musicFile, extensions: VideoOptions.musicExtensions, title: "Arraste a trilha para cá",
-                         hint: "ou clique para escolher · MP3, M4A, WAV, AAC, FLAC e OGG", picker: "Escolher a trilha", symbol: "music.note")
+                ForEach(Array(o.musicFiles.enumerated()), id: \.element) { i, _ in
+                    FileSlot(file: musicBinding(i), extensions: VideoOptions.musicExtensions, title: "", hint: "", picker: "Escolher a trilha", symbol: "music.note")
+                }
+                if o.musicFiles.count < VideoOptions.maxMusics {
+                    FileSlot(file: musicBinding(o.musicFiles.count), extensions: VideoOptions.musicExtensions,
+                             title: o.musicFiles.isEmpty ? "Arraste a trilha para cá" : "Mais uma trilha para testar",
+                             hint: "ou clique para escolher · MP3, M4A, WAV, AAC, FLAC e OGG", picker: "Escolher a trilha", symbol: "music.note")
+                }
+                hint(VideoLabels.musicHint)
                 slider("Volume da trilha", $batch.options.musicVolume, VideoOptions.musicRange, step: 1) { decimal("%.0f%%", $0) }
             }
             if o.sound != .mute { toggle("Nivelar o volume", $batch.options.levelSound, VideoLabels.levelHint) }
@@ -215,9 +235,6 @@ struct VideoEditorView: View {
                 SegmentedRow("Qualidade") { segmented("Qualidade", $batch.options.quality, VideoQuality.allCases) { $0.label } }
                 hint(o.quality.hint)
                 SegmentedRow("Quadros por segundo") { segmented("Quadros por segundo", $batch.options.rate, VideoRate.allCases) { $0.label } }
-                if o.versions > 1 {
-                    hint("Cada vídeo sai em \(o.versions) versões, uma por capa. Total: \(batch.items.count * o.versions) arquivos.")
-                }
             }
             LabeledContent("Nomes") {
                 Picker("Nomes", selection: $batch.options.naming) {
@@ -234,7 +251,7 @@ struct VideoEditorView: View {
             }
             Text("Exemplo: " + VideoNames.base(index: 1, total: max(batch.items.count, 1), options: o,
                                                original: batch.items.first?.url.deletingPathExtension().lastPathComponent ?? "criativo",
-                                               cover: o.versions > 1 ? 1 : nil) + ".mp4")
+                                               tail: VideoNames.tail(o, VideoVersion())) + ".mp4")
                 .font(.caption.monospaced()).foregroundStyle(.secondary)
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -254,7 +271,7 @@ struct VideoEditorView: View {
 
     // MARK: - Peças dos controles
 
-    private func hint(_ text: String) -> some View {
+    func hint(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -266,7 +283,7 @@ struct VideoEditorView: View {
         .labelsHidden()
     }
 
-    private func toggle(_ title: String, _ value: Binding<Bool>, _ help: String, color: Color = .secondary) -> some View {
+    func toggle(_ title: String, _ value: Binding<Bool>, _ help: String, color: Color = .secondary) -> some View {
         Toggle(isOn: value) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -275,7 +292,7 @@ struct VideoEditorView: View {
         }
     }
 
-    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, step: Double,
+    func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, step: Double,
                         text: @escaping (Double) -> String) -> some View {
         LabeledContent(title) {
             HStack(spacing: 8) {
@@ -286,17 +303,31 @@ struct VideoEditorView: View {
         }
     }
 
-    private func decimal(_ format: String, _ v: Double) -> String { String(format: format, v).replacingOccurrences(of: ".", with: ",") }
-    private func signed(_ v: Double) -> String { v > 0 ? "+\(Int(v))%" : v < 0 ? "−\(Int(-v))%" : "0%" }
+    func decimal(_ format: String, _ v: Double) -> String { String(format: format, v).replacingOccurrences(of: ".", with: ",") }
+    func signed(_ v: Double) -> String { v > 0 ? "+\(Int(v))%" : v < 0 ? "−\(Int(-v))%" : "0%" }
 
-    private var colorBinding: Binding<Color> {
+    func color(_ value: Binding<RGBColor>) -> Binding<Color> {
         Binding(
-            get: { Color(.sRGB, red: batch.options.backColor.r, green: batch.options.backColor.g, blue: batch.options.backColor.b) },
+            get: { Color(.sRGB, red: value.wrappedValue.r, green: value.wrappedValue.g, blue: value.wrappedValue.b) },
             set: { newValue in
                 guard let ns = NSColor(newValue).usingColorSpace(.sRGB) else { return }
-                batch.options.backColor = RGBColor(r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent))
+                value.wrappedValue = RGBColor(r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent))
             }
         )
+    }
+
+    /// Trilha na posição `i`; a posição depois da última acrescenta uma.
+    private func musicBinding(_ i: Int) -> Binding<String?> {
+        Binding(get: { i < batch.options.musicFiles.count ? batch.options.musicFiles[i] : nil }, set: { file in
+            var list = batch.options.musicFiles
+            if let file {
+                guard !list.contains(file) else { return }
+                if i < list.count { list[i] = file } else { list.append(file) }
+            } else if i < list.count {
+                list.remove(at: i)
+            }
+            batch.options.musicFiles = list
+        })
     }
 
     // MARK: - Prévia
@@ -362,9 +393,10 @@ struct VideoEditorView: View {
                 }
             }
         }
-        if batch.previewMoment == .cover, o.covers.count > 1, o.coverUse == .all {
-            Stepper(value: $batch.previewCover, in: 1...o.covers.count) {
-                Text("Capa \(batch.previewCover) de \(o.covers.count)").font(.caption)
+        if o.versions > 1, o.versions <= VideoOptions.maxVersions {
+            let shown = min(max(batch.previewVersion, 1), o.versions)
+            Stepper(value: $batch.previewVersion, in: 1...o.versions) {
+                Text("Versão \(shown) de \(o.versions): \(o.versionLabel(o.versionList[shown - 1]))").font(.caption).fixedSize(horizontal: false, vertical: true)
             }
             .controlSize(.small)
         }
@@ -427,6 +459,8 @@ struct VideoEditorView: View {
                             Text("Dá para trocar de aba enquanto roda.").font(.caption).foregroundStyle(.secondary)
                         } else if !batch.items.isEmpty, let why = batch.blocker {
                             Text(why).font(.caption).foregroundStyle(Brand.warning)
+                        } else if o.versions > 1, batch.writtenOutputs == 0 {
+                            Text("Cada vídeo sai em \(o.versionsText). Total: \(batch.items.count * o.versions) arquivos.").font(.caption).foregroundStyle(.secondary)
                         }
                         if batch.failedCount > 0 {
                             Text("\(batch.failedCount) com erro — passe o mouse na miniatura para ver o motivo")
@@ -453,6 +487,14 @@ struct VideoEditorView: View {
                                 Label("Abrir pasta", systemImage: "folder")
                             }
                             .controlSize(.large)
+                            if !batch.report.isEmpty {
+                                Button {
+                                    showReport = true
+                                } label: {
+                                    Label("Relatório", systemImage: "checklist")
+                                }
+                                .controlSize(.large)
+                            }
                             Button {
                                 batch.makeZip()
                             } label: {

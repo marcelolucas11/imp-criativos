@@ -201,6 +201,14 @@ enum VideoLabels {
     static let levelHint = "Deixa todos com o mesmo volume (−14 LUFS), sem estourar."
     static let cleanOnHint = "Tira data, GPS, aparelho, programa usado, capítulos e comentários. O arquivo sai com um hash (MD5/SHA) novo. Isso não muda o que aparece no vídeo: a Meta continua reconhecendo o conteúdo."
     static let cleanOffHint = "Desligado: a data, o GPS, o aparelho e os comentários do original passam para o vídeo novo."
+    static let textHint = "Aparecem no vídeo principal, não na capa nem no final. Com mais de um texto no mesmo campo, sai uma versão do vídeo para cada um. Enter quebra a linha."
+    static let textSafeHint = "Os textos ficam entre 14% do alto e 35% do pé da tela, longe do nome da página, da legenda e dos botões."
+    static let textTimeHint = "Conta a partir do começo do vídeo principal. Zero em Tempo na tela deixa o texto até o fim."
+    static let mirrorHint = "Vira a imagem do vídeo principal. Textos e logos que já estão no vídeo também ficam ao contrário."
+    static let zoomHint = "Aproxima o vídeo principal pelo centro e corta as bordas."
+    static let musicHint = "Com mais de uma trilha, cada vídeo sai em uma versão por trilha."
+    static let presetHint = "Guarda todas as opções desta tela (textos, capas, final, logo, som e saída) para usar de novo, por exemplo um preset por cliente."
+    static let reportHint = "O hash novo identifica o arquivo, não o conteúdo: a Meta continua reconhecendo o vídeo. O que conta como criativo diferente é o que muda na tela e no som."
     static let safeAreaHint = "Nas faixas vermelhas ficam o nome da página, a legenda e os botões da Meta. Deixe texto e logo fora delas."
 }
 
@@ -231,7 +239,18 @@ struct VideoOptions: Codable, Equatable {
     var brightness = 0.0
     var contrast = 0.0
     var saturation = 0.0
+    /// Tons médios.
+    var gamma = 0.0
     var sharpen = false
+    /// 100 = sem zoom.
+    var zoom = 100.0
+    var mirror = false
+
+    // 1.0.0-beta.33: textos na tela
+    var title = VideoTextLayer.standard(.title)
+    var call = VideoTextLayer.standard(.call)
+    var cta = VideoTextLayer.standard(.cta)
+    var textSafe = true
 
     var logoEnabled = false
     var logoFile: String?
@@ -241,7 +260,7 @@ struct VideoOptions: Codable, Equatable {
     var logoSafe = true
 
     var sound: VideoSound = .keep
-    var musicFile: String?
+    var musicFiles: [String] = []
     var musicVolume = 40.0
     var levelSound = false
 
@@ -254,6 +273,7 @@ struct VideoOptions: Codable, Equatable {
     static let trimRange: ClosedRange<Double> = 0...10
     static let speedRange: ClosedRange<Double> = 0.5...2
     static let adjustRange: ClosedRange<Double> = -30...30
+    static let zoomRange: ClosedRange<Double> = 100...150
     static let logoSizeRange: ClosedRange<Double> = 5...60
     static let logoOpacityRange: ClosedRange<Double> = 10...100
     static let musicRange: ClosedRange<Double> = 5...100
@@ -261,13 +281,95 @@ struct VideoOptions: Codable, Equatable {
     static let musicExtensions: Set<String> = ["mp3", "m4a", "wav", "aac", "flac", "ogg", "mp4", "mov"]
     static let endSecondsRange: ClosedRange<Int> = 1...10
     static let maxCovers = 10
+    static let maxMusics = 5
+    /// Versões de cada vídeo (capas × textos × trilhas).
+    static let maxVersions = 50
 
     init() {}
 
+    subscript(slot: VideoTextSlot) -> VideoTextLayer {
+        get {
+            switch slot {
+            case .title: return title
+            case .call: return call
+            case .cta: return cta
+            }
+        }
+        set {
+            switch slot {
+            case .title: title = newValue
+            case .call: call = newValue
+            case .cta: cta = newValue
+            }
+        }
+    }
+
     /// Capas em uso (só no modo Editar e com a chave ligada).
     var covers: [String] { mode == .edit && coverEnabled ? Array(coverFiles.prefix(Self.maxCovers)) : [] }
+    /// Trilhas em uso.
+    var musics: [String] { usesMusic ? Array(musicFiles.prefix(Self.maxMusics)) : [] }
+    /// Textos em uso num campo (só no modo Editar e com a chave ligada).
+    func written(_ slot: VideoTextSlot) -> [String] { mode == .edit && self[slot].enabled ? self[slot].written : [] }
+    private var coverVersions: Int { coverUse == .all ? max(1, covers.count) : 1 }
     /// Quantos arquivos saem de cada vídeo.
-    var versions: Int { coverUse == .all ? max(1, covers.count) : 1 }
+    var versions: Int {
+        VideoTextSlot.allCases.reduce(coverVersions * max(1, musics.count)) { $0 * max(1, written($1).count) }
+    }
+
+    /// Todas as combinações, na ordem em que são gravadas: a capa muda por último.
+    var versionList: [VideoVersion] {
+        var list: [VideoVersion] = []
+        for cover in 0..<coverVersions {
+            for title in 0..<max(1, written(.title).count) {
+                for call in 0..<max(1, written(.call).count) {
+                    for cta in 0..<max(1, written(.cta).count) {
+                        for music in 0..<max(1, musics.count) {
+                            list.append(VideoVersion(cover: cover, title: title, call: call, cta: cta, music: music))
+                        }
+                    }
+                }
+            }
+        }
+        return list
+    }
+
+    /// Capa do vídeo na posição `index` (a partir de 0).
+    func cover(_ v: VideoVersion, index: Int) -> String? {
+        let list = covers
+        if list.isEmpty { return nil }
+        return coverUse == .all ? list[min(v.cover, list.count - 1)] : list[index % list.count]
+    }
+
+    func text(_ v: VideoVersion, _ slot: VideoTextSlot) -> String? {
+        let list = written(slot)
+        return list.isEmpty ? nil : list[min(v[slot], list.count - 1)]
+    }
+
+    func music(_ v: VideoVersion) -> String? {
+        let list = musics
+        return list.isEmpty ? nil : list[min(v.music, list.count - 1)]
+    }
+
+    /// "12 versões (2 capas × 3 títulos × 2 trilhas)", ou vazio quando sai uma só.
+    var versionsText: String {
+        var parts: [String] = []
+        if coverVersions > 1 { parts.append("\(coverVersions) capas") }
+        for (slot, name) in [(VideoTextSlot.title, "títulos"), (.call, "chamadas"), (.cta, "CTAs")] where written(slot).count > 1 {
+            parts.append("\(written(slot).count) \(name)")
+        }
+        if musics.count > 1 { parts.append("\(musics.count) trilhas") }
+        return parts.isEmpty ? "" : "\(versions) versões (\(parts.joined(separator: " × ")))"
+    }
+
+    /// "capa 2 · título 1", para a prévia.
+    func versionLabel(_ v: VideoVersion) -> String {
+        var parts: [String] = []
+        if coverVersions > 1 { parts.append("capa \(v.cover + 1)") }
+        for (slot, name) in [(VideoTextSlot.title, "título"), (.call, "chamada"), (.cta, "CTA")] where written(slot).count > 1 { parts.append("\(name) \(v[slot] + 1)") }
+        if musics.count > 1 { parts.append("trilha \(v.music + 1)") }
+        return parts.joined(separator: " · ")
+    }
+
     var usesEnd: Bool { mode == .edit && endEnabled }
     var usesLogo: Bool { mode == .edit && logoEnabled }
     var usesMusic: Bool { mode == .edit && (sound == .replace || sound == .mix) }
@@ -278,9 +380,13 @@ struct VideoOptions: Codable, Equatable {
         if coverEnabled, coverFiles.isEmpty { return "Falta escolher a imagem da capa." }
         if endEnabled, endFile == nil { return "Falta escolher o vídeo do final." }
         if logoEnabled, logoFile == nil { return "Falta escolher a imagem do logo ou selo." }
-        if usesMusic, musicFile == nil { return "Falta escolher a trilha." }
+        if usesMusic, musicFiles.isEmpty { return "Falta escolher a trilha." }
+        for slot in VideoTextSlot.allCases where self[slot].enabled && written(slot).isEmpty { return "Falta escrever o texto em \(slot.label)." }
+        if versions > Self.maxVersions { return "São \(versions) versões por vídeo e o limite é \(Self.maxVersions). Tire algumas capas, textos ou trilhas." }
         return nil
     }
+
+    private enum OldKeys: String, CodingKey { case musicFile }
 
     // Leitura tolerante: campo novo ou desconhecido não apaga o que já estava salvo.
     init(from decoder: Decoder) throws {
@@ -307,7 +413,14 @@ struct VideoOptions: Codable, Equatable {
         brightness = v(.brightness, brightness)
         contrast = v(.contrast, contrast)
         saturation = v(.saturation, saturation)
+        gamma = v(.gamma, gamma)
         sharpen = v(.sharpen, sharpen)
+        zoom = v(.zoom, zoom)
+        mirror = v(.mirror, mirror)
+        title = v(.title, title)
+        call = v(.call, call)
+        cta = v(.cta, cta)
+        textSafe = v(.textSafe, textSafe)
         logoEnabled = v(.logoEnabled, logoEnabled)
         logoFile = try? c.decodeIfPresent(String.self, forKey: .logoFile)
         logoPlace = v(.logoPlace, logoPlace)
@@ -315,7 +428,9 @@ struct VideoOptions: Codable, Equatable {
         logoOpacity = v(.logoOpacity, logoOpacity)
         logoSafe = v(.logoSafe, logoSafe)
         sound = v(.sound, sound)
-        musicFile = try? c.decodeIfPresent(String.self, forKey: .musicFile)
+        musicFiles = v(.musicFiles, musicFiles)
+        // até a beta.32 era uma trilha só
+        if musicFiles.isEmpty, let old = try? decoder.container(keyedBy: OldKeys.self).decodeIfPresent(String.self, forKey: .musicFile) { musicFiles = [old] }
         musicVolume = v(.musicVolume, musicVolume)
         levelSound = v(.levelSound, levelSound)
         cleanMetadata = v(.cleanMetadata, cleanMetadata)
@@ -323,6 +438,23 @@ struct VideoOptions: Codable, Equatable {
         rate = v(.rate, rate)
         naming = v(.naming, naming)
         prefix = v(.prefix, prefix)
+    }
+}
+
+/// Uma combinação de capa, textos e trilha (posições a partir de 0).
+struct VideoVersion: Equatable, Sendable {
+    var cover = 0
+    var title = 0
+    var call = 0
+    var cta = 0
+    var music = 0
+
+    subscript(slot: VideoTextSlot) -> Int {
+        switch slot {
+        case .title: return title
+        case .call: return call
+        case .cta: return cta
+        }
     }
 }
 

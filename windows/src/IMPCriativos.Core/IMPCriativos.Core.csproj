@@ -11,4 +11,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="IMPCriativos.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 1.0.0-beta.33: fontes dos textos do Editor de vídeo (OFL), as mesmas do Mac -->
+    <EmbeddedResource Include="..\..\..\Resources\Fonts\*.ttf" LogicalName="Fonts.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

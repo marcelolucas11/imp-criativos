@@ -1,5 +1,18 @@
 # Histórico de versões
 
+## [1.0.0-beta.33] — 2026-12-23
+
+**Editor de vídeo: textos na tela, versões em lote, presets e relatório**
+
+Mac e Windows. Continua tudo no computador, sem IA e sem custo.
+
+- **Textos na tela:** Título, Chamada e CTA, cada um com a sua chave. Seis fontes (Impacto, Alta, Moderna, Divertida, Manuscrita e Cursiva), tamanho, altura na tela, cor, degradê, espaço entre letras, contorno, sombra, faixa atrás do texto e inclinação. Dá para escolher quando o texto entra, quanto tempo fica e se entra suave. A letra diminui sozinha para caber, e a área segura da Meta vem ligada.
+- **Versões em lote:** até 5 textos em cada campo, 10 capas e 5 trilhas. O app grava uma versão para cada combinação (`video_001_capa1_titulo2_trilha1.mp4`), até 50 por vídeo, e mostra o total antes de processar. Na prévia dá para passar por todas.
+- **Presets:** guarde todas as opções da tela com um nome, por exemplo um preset por cliente, e aplique com um clique.
+- **Relatório do lote:** SHA-256 e MD5 de cada arquivo antes e depois, com os metadados lidos de volta para confirmar que saíram. Também fica na pasta do lote, em `relatorio.csv`.
+- **Imagem:** tons médios, zoom de 100% a 150% e espelhar.
+- **Trilha:** agora aceita até 5, uma versão para cada. A trilha que já estava escolhida continua lá.
+
 ## [1.0.0-beta.32] — 2026-12-23
 
 **Editor de vídeo**

@@ -14,6 +14,7 @@ final class VideoBatch: ObservableObject {
 
     private static let optionsKey = "videoEditor.options"
     private static let folderKey = "videoEditor.outputFolder"
+    private static let presetsKey = "videoEditor.presets"
 
     struct Item: Identifiable {
         let id = UUID()
@@ -35,7 +36,7 @@ final class VideoBatch: ObservableObject {
     @Published var options: VideoOptions {
         didSet {
             guard options != oldValue else { return }
-            previewCover = min(previewCover, max(1, options.covers.count))
+            previewVersion = min(previewVersion, max(1, options.versions))
             if previewMoment == .cover, options.covers.isEmpty { previewMoment = .main }
             if previewMoment == .end, !options.usesEnd || options.endFile == nil { previewMoment = .main }
             if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data, forKey: Self.optionsKey) }
@@ -53,6 +54,9 @@ final class VideoBatch: ObservableObject {
     @Published private(set) var processedOutputs = 0
     @Published private(set) var writtenOutputs = 0
     @Published var notice: String? = nil
+    /// Conferência dos arquivos do último lote (hash e metadados).
+    @Published private(set) var report: [VideoReportRow] = []
+    @Published private(set) var presets: [VideoPreset] = []
 
     // prévia
     @Published private(set) var previewBefore: CGImage? = nil
@@ -65,8 +69,8 @@ final class VideoBatch: ObservableObject {
     @Published var previewMoment: VideoMoment = .main { didSet { if previewMoment != oldValue { refreshPreview() } } }
     /// Segundo do trecho principal mostrado na prévia.
     @Published var previewTime = 1.0 { didSet { if previewTime != oldValue { refreshPreview() } } }
-    /// Capa mostrada na prévia (1…capas), quando cada vídeo sai com todas.
-    @Published var previewCover = 1 { didSet { if previewCover != oldValue { refreshPreview() } } }
+    /// Versão mostrada na prévia (1…versões): combinação de capa, textos e trilha.
+    @Published var previewVersion = 1 { didSet { if previewVersion != oldValue { refreshPreview() } } }
 
     // assistir prévia
     @Published private(set) var clipLoading = false
@@ -80,23 +84,46 @@ final class VideoBatch: ObservableObject {
     private var runTask: Task<Void, Never>?
     private var readQueue: [UUID] = []
     private var readers = 0
+    /// Hash dos originais do lote atual: um cálculo por vídeo, não por versão.
+    private var originals: [URL: Task<VideoHashes, Error>] = [:]
 
     private init() {
         var saved = VideoOptions()
         if let data = UserDefaults.standard.data(forKey: Self.optionsKey), let o = try? JSONDecoder().decode(VideoOptions.self, from: data) { saved = o }
         // capa, final, logo ou trilha que saíram do lugar desde a última vez não voltam
-        func there(_ p: String?) -> String? { p.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil } }
-        saved.coverFiles = saved.coverFiles.filter { there($0) != nil }
-        saved.endFile = there(saved.endFile)
-        saved.logoFile = there(saved.logoFile)
-        saved.musicFile = there(saved.musicFile)
+        _ = VideoPresets.forgetMissing(&saved) { FileManager.default.fileExists(atPath: $0) }
         options = saved
+        if let data = UserDefaults.standard.data(forKey: Self.presetsKey), let list = try? JSONDecoder().decode([VideoPreset].self, from: data) { presets = list }
         if let path = UserDefaults.standard.string(forKey: Self.folderKey), FileManager.default.fileExists(atPath: path) {
             outputFolder = URL(fileURLWithPath: path, isDirectory: true)
         } else {
             outputFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         }
     }
+
+    // MARK: - Presets
+
+    private func keep(_ list: [VideoPreset]) {
+        presets = list
+        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: Self.presetsKey) }
+    }
+
+    func savePreset(_ name: String) {
+        if let why = VideoPresets.problem(presets, name) { notice = why; return }
+        keep(VideoPresets.save(presets, name, options))
+        notice = "Preset salvo: \(VideoPresets.clean(name))."
+    }
+
+    func applyPreset(_ preset: VideoPreset) {
+        guard !running else { return }
+        var o = preset.options
+        let gone = VideoPresets.forgetMissing(&o) { FileManager.default.fileExists(atPath: $0) }
+        options = o
+        notice = gone.isEmpty ? "Preset aplicado: \(preset.name)."
+            : "Preset aplicado: \(preset.name). Estes arquivos não estão mais no lugar: \(gone.joined(separator: ", "))."
+    }
+
+    func removePreset(_ preset: VideoPreset) { keep(VideoPresets.remove(presets, preset.name)) }
 
     // MARK: - Lista
 
@@ -191,6 +218,7 @@ final class VideoBatch: ObservableObject {
         items.removeAll()
         selectedID = nil
         lastRunFolder = nil
+        report = []
         notice = nil
         processedOutputs = 0
         writtenOutputs = 0
@@ -210,7 +238,7 @@ final class VideoBatch: ObservableObject {
         totalOutputs = 0
     }
 
-    // MARK: - Arquivos de apoio (capa, final, logo)
+    // MARK: - Arquivos de apoio (capa, final, logo, textos)
 
     private struct Picture {
         let path: String
@@ -246,15 +274,47 @@ final class VideoBatch: ObservableObject {
         return made
     }
 
+    private var drawings: [String: VideoTextPicture] = [:]
+
+    /// Um texto desenhado em PNG no tamanho da saída. Nil se não houver nada para mostrar.
+    private func drawing(_ text: String, _ slot: VideoTextSlot, _ o: VideoOptions, _ frame: VideoSources.Size) async throws -> VideoTextPicture? {
+        let layer = o[slot], safe = o.textSafe
+        var style = layer
+        // o que não muda o desenho não entra na chave
+        style.texts = [text]
+        style.position = 0
+        style.start = 0
+        style.seconds = 0
+        style.fade = false
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let key = String(decoding: try encoder.encode(style), as: UTF8.self) + "|\(frame.w)x\(frame.h)|\(safe)"
+        if var hit = drawings[key], FileManager.default.fileExists(atPath: hit.path) {
+            hit.layer = layer
+            hit.slot = slot
+            return hit
+        }
+        let target = Self.tempFolder.appendingPathComponent(UUID().uuidString + ".png")
+        let size: VideoSources.Size? = try await Task.detached(priority: .userInitiated) { () -> VideoSources.Size? in
+            guard let image = try VideoText.draw(text, layer, frame: frame, safe: safe) else { return nil }
+            guard let png = ImageTools.encode(image, as: .png), (try? png.write(to: target)) != nil else { throw VideoFailure("Não consegui preparar o texto de \(slot.label).") }
+            return VideoSources.Size(w: image.width, h: image.height)
+        }.value
+        guard let size else { return nil }
+        let made = VideoTextPicture(path: target.path, size: size, layer: layer, slot: slot)
+        drawings[key] = made
+        return made
+    }
+
     static func isImage(_ path: String) -> Bool { Paths.imageExtensions.contains(URL(fileURLWithPath: path).pathExtension.lowercased()) }
 
     /// Junta tudo o que um vídeo precisa para ser montado.
-    private func sources(_ o: VideoOptions, _ url: URL, _ info: VideoInfo, cover: String?) async throws -> VideoSources {
+    private func sources(_ o: VideoOptions, _ url: URL, _ info: VideoInfo, _ version: VideoVersion, index: Int) async throws -> VideoSources {
         var s = VideoSources()
         s.main = url.path
         s.info = info
         if o.mode == .clean { return s }
-        if let cover {
+        if let cover = o.cover(version, index: index) {
             let p = try await picture(cover, opaque: true)
             s.cover = p.path
             s.coverSize = p.size
@@ -275,18 +335,15 @@ final class VideoBatch: ObservableObject {
             }
         }
         if o.usesLogo, let logo = o.logoFile { s.logo = try await picture(logo, opaque: false).path }
-        if o.usesMusic, let music = o.musicFile {
+        for slot in VideoTextSlot.allCases {
+            guard let text = o.text(version, slot) else { continue }
+            if let p = try await drawing(text, slot, o, VideoPlan.size(o, info)) { s.texts.append(p) }
+        }
+        if let music = o.music(version) {
             guard FileManager.default.fileExists(atPath: music) else { throw VideoFailure("A trilha não está mais no lugar.") }
             s.music = music
         }
         return s
-    }
-
-    /// Capa do vídeo na posição `index` (a partir de 0), versão `version` (a partir de 1).
-    private static func cover(_ o: VideoOptions, index: Int, version: Int) -> String? {
-        let covers = o.covers
-        if covers.isEmpty { return nil }
-        return o.coverUse == .all ? covers[min(max(version - 1, 0), covers.count - 1)] : covers[index % covers.count]
     }
 
     // MARK: - Fila
@@ -299,8 +356,11 @@ final class VideoBatch: ObservableObject {
     private struct Work: Sendable {
         let id: UUID
         let url: URL
-        let cover: String?
+        let index: Int
+        let version: VideoVersion
         let name: String
+        /// Nome do JPG da capa, só na primeira versão que usa cada capa.
+        let coverName: String?
     }
 
     func start() {
@@ -327,16 +387,24 @@ final class VideoBatch: ObservableObject {
         cancelling = false
 
         let o = options
-        let versions = o.versions
-        var used = Set<String>()
+        let list = o.versionList
+        let versions = list.count
+        var used = Set<String>(), usedCovers = Set<String>()
         var jobs: [Work] = []
         for (i, item) in items.enumerated() {
-            for v in 1...versions {
-                let name = VideoNames.base(index: i + 1, total: items.count, options: o, original: item.url.deletingPathExtension().lastPathComponent,
-                                           cover: versions > 1 ? v : nil)
-                jobs.append(Work(id: item.id, url: item.url, cover: Self.cover(o, index: i, version: v), name: VideoNames.unique(name, &used)))
+            let original = item.url.deletingPathExtension().lastPathComponent
+            for v in list {
+                let name = VideoNames.base(index: i + 1, total: items.count, options: o, original: original, tail: VideoNames.tail(o, v))
+                var coverName: String?
+                if o.coverImage, !o.covers.isEmpty, v == VideoVersion(cover: v.cover) {
+                    let tail = VideoNames.coverTail(o, v)
+                    coverName = VideoNames.unique(VideoNames.base(index: i + 1, total: items.count, options: o, original: original, tail: tail.isEmpty ? "_capa" : tail), &usedCovers)
+                }
+                jobs.append(Work(id: item.id, url: item.url, index: i, version: v, name: VideoNames.unique(name, &used), coverName: coverName))
             }
         }
+        report = []
+        originals = [:]
         totalOutputs = jobs.count
         let cap = Self.concurrency
         let started = Date()
@@ -347,6 +415,7 @@ final class VideoBatch: ObservableObject {
                 await self?.work(job, o, dest, versions)
                 return nil
             }, followUp: { (_: Void) in })
+            await self?.saveReport(jobs.map(\.name), dest)
             self?.finishRun(started: started)
         }
     }
@@ -377,7 +446,7 @@ final class VideoBatch: ObservableObject {
         let info: VideoInfo
         if let known = items.first(where: { $0.id == job.id })?.info { info = known } else { info = try await VideoTools.probe(job.url.path) }
         if let problem = VideoPlan.problem(info, o.mode) { throw VideoFailure(problem) }
-        let s = try await sources(o, job.url, info, cover: job.cover)
+        let s = try await sources(o, job.url, info, job.version, index: job.index)
         let clean = o.mode == .clean
         let output = dest.appendingPathComponent(job.name + "." + (clean ? VideoPlan.cleanContainer(info).ext : "mp4"))
         let duration = clean ? info.duration : try VideoPlan.plan(o, s).duration
@@ -389,12 +458,50 @@ final class VideoBatch: ObservableObject {
         }) { temp in
             try clean ? VideoPlan.clean(info, input: job.url.path, to: temp) : VideoPlan.render(o, s, to: temp)
         }
-        if !clean, s.cover != nil, o.coverImage {
-            let jpg = dest.appendingPathComponent(job.name + (versions > 1 ? ".jpg" : "_capa.jpg"))
+        if !clean, s.cover != nil, let coverName = job.coverName {
+            let jpg = dest.appendingPathComponent(coverName + ".jpg")
             try await VideoTools.write(jpg, duration: 0) { VideoPlan.coverImage(o, s, to: $0) }
         }
         let bytes = ((try? FileManager.default.attributesOfItem(atPath: output.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        await verify(job.url, output, cleaned: clean || o.cleanMetadata)
         return (output, try VideoPlan.describe(o, s) + " · " + VideoPlan.megabytes(bytes))
+    }
+
+    // MARK: - Relatório
+
+    /// Lê o arquivo gravado de volta: hash antes e depois e o que sobrou de metadados.
+    private func verify(_ source: URL, _ output: URL, cleaned: Bool) async {
+        let original: Task<VideoHashes, Error>
+        if let known = originals[source] { original = known } else {
+            original = Task.detached(priority: .utility) { try VideoReport.hashes(source.path) }
+            originals[source] = original
+        }
+        var row = VideoReportRow()
+        row.source = source.lastPathComponent
+        row.output = output.lastPathComponent
+        row.cleaned = cleaned
+        // o vídeo já está gravado: uma falha aqui aparece no relatório, não como erro do vídeo
+        do {
+            row.before = try await original.value
+            row.after = try await Task.detached(priority: .utility) { try VideoReport.hashes(output.path) }.value
+            if cleaned { row.leftovers = try await VideoReport.check(output.path) }
+        } catch {
+            row.problem = error is CancellationError ? "lote cancelado" : error.localizedDescription
+        }
+        report.append(row)
+    }
+
+    /// Põe as linhas na ordem dos arquivos e grava a planilha na pasta do lote.
+    private func saveReport(_ names: [String], _ folder: URL) {
+        let order = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        func place(_ r: VideoReportRow) -> Int { order[(r.output as NSString).deletingPathExtension] ?? names.count }
+        report.sort { place($0) < place($1) }
+        guard !report.isEmpty else { return }
+        do {
+            try Data(VideoReport.csv(report).utf8).write(to: folder.appendingPathComponent(VideoReport.fileName), options: .atomic)
+        } catch {
+            AppLog.warning(.exportacao, "Editor de vídeo: não consegui gravar o relatório", details: error.localizedDescription)
+        }
     }
 
     /// Deixa passar no máximo 5 avisos de progresso por segundo.
@@ -421,6 +528,8 @@ final class VideoBatch: ObservableObject {
         var parts = ["Formato: \(o.format.label) (\(o.fit.label))"]
         if !o.covers.isEmpty { parts.append("Capas: \(o.covers.count) (\(o.coverTime.label))") }
         if o.usesEnd { parts.append("Final: \(URL(fileURLWithPath: o.endFile ?? "").lastPathComponent) (\(o.join.label))") }
+        let texts = VideoTextSlot.allCases.reduce(0) { $0 + o.written($1).count }
+        if texts > 0 { parts.append("Textos: \(texts)") }
         if o.limit != .none { parts.append("Limite: \(o.limit.label)") }
         if o.usesLogo { parts.append("Logo ou selo") }
         parts.append("Som: \(o.sound.label)")
@@ -457,7 +566,7 @@ final class VideoBatch: ObservableObject {
             : "\(done) de \(items.count) vídeos prontos em \(seconds)s"
         if failed > 0 { text += " · \(failed) com erro" }
         if wasCancelled { text += " · lote cancelado" }
-        notice = text + "."
+        notice = text + "." + (report.isEmpty ? "" : " " + VideoReport.summary(report))
         let failures = items.compactMap { item -> String? in
             if case let .failed(msg) = item.status { return "\(item.url.lastPathComponent): \(msg)" } else { return nil }
         }
@@ -522,7 +631,7 @@ final class VideoBatch: ObservableObject {
         let o = options
         let moment = previewMoment
         let time = previewTime
-        let cover = Self.cover(o, index: index, version: previewCover)
+        let version = o.versionList[min(max(previewVersion - 1, 0), o.versions - 1)]
         previewLoading = true
         previewTask = Task { [weak self] in
             // espera um instante: arrastar um controle não redesenha a cada passo
@@ -534,7 +643,7 @@ final class VideoBatch: ObservableObject {
                 let at = o.mode == .clean ? time : o.trimStart + time * o.speed
                 before = ImageTools.cgImage(from: try await VideoTools.run("ffmpeg", VideoPlan.sourceFrame(info, input: url.path, time: at, maxSide: 960)))
                 if let problem = VideoPlan.problem(info, o.mode) { throw VideoFailure(problem) }
-                let s = try await self.sources(o, url, info, cover: cover)
+                let s = try await self.sources(o, url, info, version, index: index)
                 summary = try VideoPlan.describe(o, s)
                 notes = try VideoPlan.notes(o, s)
                 if o.mode == .clean {
@@ -566,14 +675,14 @@ final class VideoBatch: ObservableObject {
         guard let index = items.firstIndex(where: { $0.id == selectedID }), let info = items[index].info else { return }
         let url = items[index].url
         let o = options
-        let cover = Self.cover(o, index: index, version: previewCover)
+        let version = o.versionList[min(max(previewVersion - 1, 0), o.versions - 1)]
         clipLoading = true
         clipProgress = 0
         clipTask = Task { [weak self] in
             guard let self else { return }
             do {
                 if let problem = VideoPlan.problem(info, .edit) { throw VideoFailure(problem) }
-                let s = try await self.sources(o, url, info, cover: cover)
+                let s = try await self.sources(o, url, info, version, index: index)
                 var plain = o
                 if o.mode == .clean {
                     plain = VideoOptions()
