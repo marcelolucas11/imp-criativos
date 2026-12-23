@@ -81,6 +81,7 @@ public class ParidadeMacTests
         o["forbidden.normalize"] = ForbiddenTerms.Normalize("Ação — ＡＢＣ @Marca.com!");
 
         o["guia"] = HelpGuide.PlainText;
+        VideoParity.Fill(o);
 
         var cases = new List<(string, StoryOptions)>();
         foreach (var i in StoryLabels.Intensities)

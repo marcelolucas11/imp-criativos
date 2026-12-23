@@ -60,6 +60,7 @@ public sealed class TrayIcon : IDisposable
         items.Add(("Novo lote", () => app.ShowMain(new SidebarItem.NewJob())));
         items.Add(("Limpar logo", () => app.ShowMain(new SidebarItem.CleanOnly())));
         items.Add(("Camuflador", () => app.ShowMain(new SidebarItem.StoryOptimizer())));
+        items.Add(("Editor de vídeo", () => app.ShowMain(new SidebarItem.VideoEditor())));
         if (active.Count > 0) items.Add(("Pausar todos os lotes", () => model.Runner.PauseAll()));
         var failures = jobs.Where(j => j.State != JobState.Cancelled).Sum(j => j.FailureCount);
         if (failures > 0) items.Add(($"Tentar falhas de novo em todos os lotes ({failures})", () => model.Runner.RetryAllFailed()));

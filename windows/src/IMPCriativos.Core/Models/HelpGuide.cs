@@ -3,7 +3,7 @@ namespace IMPCriativos.Core.Models;
 /// <summary>1.0.0-beta.31: um assunto do tutorial (aba Configurações → Como usar).</summary>
 public sealed record HelpTopic(HelpTopic.KindOf Kind, string Title, string Intro, string[] Steps, string? Tip)
 {
-    public enum KindOf { Key, Batch, Prompts, Clean, Stories, Review, Help, Update, Keyboard }
+    public enum KindOf { Key, Batch, Prompts, Clean, Stories, Video, Review, Help, Update, Keyboard }
 }
 
 /// <summary>
@@ -15,7 +15,7 @@ public static class HelpGuide
     public static readonly HelpTopic[] Topics =
     {
         new(HelpTopic.KindOf.Key, "Antes de começar",
-            "Novo lote e Limpar logo usam IA e precisam de uma chave de API. O Camuflador roda no computador e não precisa de chave.",
+            "Novo lote e Limpar logo usam IA e precisam de uma chave de API. O Camuflador e o Editor de vídeo rodam no computador e não precisam de chave.",
             new[]
             {
                 "Abra Configurações → IA e chaves.",
@@ -66,6 +66,18 @@ public static class HelpGuide
                 "Escolha a pasta de saída e clique em Processar lote.",
             },
             "O Camuflador não muda as regras da Meta: o anúncio continua passando pela análise e precisa seguir as políticas dela."),
+        new(HelpTopic.KindOf.Video, "Editor de vídeo",
+            "Edita até 50 vídeos de uma vez: capa no primeiro frame, vídeo no final, formato, corte, logo, som e limpeza. Roda no computador, sem IA e sem custo.",
+            new[]
+            {
+                "Arraste os vídeos ou uma pasta. As opções valem para todos os vídeos da lista.",
+                "Escolha Editar, ou Só limpar para tirar os metadados sem recodificar.",
+                "Em Capa, ponha a imagem que vai no primeiro frame. Com mais de uma, cada vídeo sai em uma versão por capa.",
+                "Em Final, ponha o vídeo ou a imagem que entra depois de cada criativo.",
+                "Ajuste formato, corte, imagem, logo e som. Cada parte tem a sua chave.",
+                "Clique em Assistir prévia para ver o resultado, escolha a pasta de saída e clique em Processar lote.",
+            },
+            "Limpar hash e metadados tira os dados do arquivo, mas não muda o que aparece no vídeo nem as regras da Meta. Para testar criativos, troque a capa, a abertura ou o final: é isso que conta como anúncio diferente."),
         new(HelpTopic.KindOf.Review, "Revisar e baixar",
             "Nada é exportado sem a sua aprovação.",
             new[]
@@ -100,6 +112,7 @@ public static class HelpGuide
                 "{cmd}N abre Novo lote.",
                 "{cmdshift}L abre Limpar logo.",
                 "{cmdshift}O abre o Camuflador.",
+                "{cmdshift}E abre o Editor de vídeo.",
                 "{cmd}, abre Configurações.",
             },
             null),

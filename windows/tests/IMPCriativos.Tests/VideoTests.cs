@@ -1,0 +1,276 @@
+using System.Security.Cryptography;
+using System.Text;
+using IMPCriativos.Core.Storage;
+using IMPCriativos.Core.Story;
+using IMPCriativos.Core.Video;
+using SkiaSharp;
+using Xunit;
+
+namespace IMPCriativos.Tests;
+
+/// <summary>1.0.0-beta.32: regras do Editor de vídeo que não precisam do FFmpeg.</summary>
+public class VideoPlanTests
+{
+    internal static readonly VideoInfo Info = new()
+    {
+        Width = 720, Height = 1280, Fps = 30, Duration = 10, VideoIndex = 0, VideoCodec = "h264", AudioIndex = 1, AudioCodec = "aac", Matrix = "bt709",
+    };
+
+    [Fact]
+    public void ReadsProbeWithRotationAndEmbeddedPicture()
+    {
+        const string json = """
+        {"streams":[
+          {"index":0,"codec_name":"mjpeg","codec_type":"video","width":500,"height":500,"disposition":{"attached_pic":1}},
+          {"index":1,"codec_name":"hevc","codec_type":"video","width":1920,"height":1080,"sample_aspect_ratio":"1:1","avg_frame_rate":"30000/1001",
+           "duration":"7.5","color_space":"bt2020nc","color_transfer":"arib-std-b67","disposition":{"attached_pic":0},"side_data_list":[{"side_data_type":"Display Matrix","rotation":-90}]},
+          {"index":2,"codec_name":"aac","codec_type":"audio"}],
+         "format":{"duration":"8.0","size":"1048576"}}
+        """;
+        var i = VideoInfo.Parse(json)!;
+        Assert.Equal((1080, 1920, 1, 2), (i.Width, i.Height, i.VideoIndex, i.AudioIndex));
+        Assert.Equal(7.5, i.Duration);
+        Assert.True(i.IsHdr);
+        Assert.Equal("30000/1001", VideoPlan.Rate(i, VideoRate.Keep).Text);
+        Assert.Equal("1080×1920 · 0:08 · 30 fps · 1,0 MB · com som", VideoPlan.Describe(i));
+        Assert.Null(VideoInfo.Parse("nada"));
+    }
+
+    [Fact]
+    public void CoverOfOneFrameAddsExactlyOneFrame()
+    {
+        var t = VideoPlan.Plan(new VideoOptions(), new VideoSources { Info = Info, Cover = "c.png" });
+        Assert.Equal((1, 300, 301), (t.CoverFrames, t.MainFrames, t.TotalFrames));
+    }
+
+    [Fact]
+    public void LimitShortensOnlyTheMainVideo()
+    {
+        var o = new VideoOptions { Limit = VideoLimit.S15, CoverTime = VideoCoverTime.One, Join = VideoJoin.Fade };
+        var end = Info with { Duration = 3 };
+        var t = VideoPlan.Plan(o, new VideoSources { Info = Info with { Duration = 40 }, Cover = "c.png", End = "f.mp4", EndInfo = end });
+        Assert.True(t.Shortened);
+        Assert.Equal((30, 90, 450), (t.CoverFrames, t.EndFrames, t.TotalFrames));
+        var e = Assert.Throws<VideoFailure>(() => VideoPlan.Plan(o, new VideoSources { Info = Info, End = "f.mp4", EndInfo = Info with { Duration = 20 } }));
+        Assert.Contains("limite de 15 s", e.Message);
+    }
+
+    [Fact]
+    public void TrimBiggerThanVideoIsRefused() =>
+        Assert.Contains("0:10", Assert.Throws<VideoFailure>(() => VideoPlan.Plan(new VideoOptions { TrimStart = 6, TrimEnd = 6 }, new VideoSources { Info = Info })).Message);
+
+    [Fact]
+    public void CleanModeCopiesWithoutEncoding()
+    {
+        var a = VideoPlan.Clean(Info, "a.mp4", "b.mp4");
+        Assert.Contains("copy", a);
+        Assert.DoesNotContain("libx264", a);
+        Assert.Equal("mp4", VideoPlan.CleanContainer(Info).Ext);
+        Assert.Equal("webm", VideoPlan.CleanContainer(Info with { VideoCodec = "vp9", AudioCodec = "opus" }).Ext);
+        Assert.Equal("mov", VideoPlan.CleanContainer(Info with { VideoCodec = "prores", AudioCodec = "pcm_s16le" }).Ext);
+        Assert.Contains("AV1", VideoPlan.Problem(Info with { VideoCodec = "av1" }, VideoMode.Edit));
+        Assert.Null(VideoPlan.Problem(Info with { VideoCodec = "av1" }, VideoMode.Clean));
+    }
+
+    [Fact]
+    public void NamesAreSafeAndUnique()
+    {
+        var o = new VideoOptions { Prefix = " Cassino Promoção " };
+        Assert.Equal("cassino_promocao_007", VideoNames.Base(7, 20, o, "x", null));
+        Assert.Equal("cassino_promocao_007_capa2", VideoNames.Base(7, 20, o, "x", 2));
+        o.Naming = VideoNaming.Original;
+        Assert.Equal("meu_video_final", VideoNames.Base(1, 1, o, "Meu vídeo (final)", null));
+        o.Prefix = "";
+        o.Naming = VideoNaming.Sequential;
+        Assert.Equal("video_001", VideoNames.Base(1, 1, o, "x", null));
+        var used = new HashSet<string>();
+        Assert.Equal(new[] { "a", "a_2", "a_3" }, new[] { VideoNames.Unique("a", used), VideoNames.Unique("a", used), VideoNames.Unique("a", used) });
+    }
+
+    [Fact]
+    public void OptionsSurviveSavingAndUnknownFields()
+    {
+        var o = new VideoOptions { Format = VideoFormat.Feed, CoverFiles = new() { "a.png" }, Limit = VideoLimit.S30, Speed = 1.25 };
+        Assert.Equal(o, o.Clone());
+        var old = Core.Util.Json.Deserialize<VideoOptions>("""{"format":"square","campoNovo":1}""")!;
+        Assert.Equal(VideoFormat.Square, old.Format);
+        Assert.True(old.CleanMetadata);
+        Assert.Equal("video", old.Prefix);
+    }
+
+    [Fact]
+    public void MissingFilesBlockTheBatch()
+    {
+        var o = new VideoOptions();
+        Assert.Null(o.Missing);
+        o.CoverEnabled = true;
+        Assert.Contains("capa", o.Missing);
+        o.CoverFiles.Add("a.png");
+        o.Sound = VideoSound.Mix;
+        Assert.Contains("trilha", o.Missing);
+        o.Mode = VideoMode.Clean;
+        Assert.Null(o.Missing);
+    }
+
+    [Fact]
+    public void ReadsProgressLines()
+    {
+        Assert.Equal(1.5, VideoTools.Seconds("out_time_us=1500000"));
+        Assert.Null(VideoTools.Seconds("out_time_us=N/A"));
+        Assert.Null(VideoTools.Seconds("frame=10"));
+    }
+}
+
+/// <summary>Monta vídeos de verdade com o FFmpeg do app e confere quadro a quadro. Sem a variável IMP_FFMPEG_DIR, não roda.</summary>
+public class VideoRenderTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("imp-video-").FullName;
+    private static bool Ready => VideoTools.Available;
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    private string F(string name) => Path.Combine(_dir, name);
+
+    private async Task<string> Video(string name, string color, string size, double seconds, bool sound, string rate = "30")
+    {
+        var s = VideoPlan.N(seconds);
+        var a = new List<string> { "-v", "error", "-y", "-f", "lavfi", "-i", $"color={color}:s={size}:r={rate}:d={s}" };
+        if (sound) a.AddRange(new[] { "-f", "lavfi", "-i", $"sine=440:d={s}" });
+        a.AddRange(new[] { "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p" });
+        if (sound) a.AddRange(new[] { "-c:a", "aac" });
+        a.AddRange(new[] { "-metadata", "title=SEGREDO", "-metadata", "comment=SEGREDO", F(name) });
+        await VideoTools.Run("ffmpeg", a);
+        return F(name);
+    }
+
+    private string Picture(string name, SKColor color, int w = 400, int h = 400)
+    {
+        using var b = new SKBitmap(w, h);
+        b.Erase(color);
+        File.WriteAllBytes(F(name), IMPCriativos.Core.Imaging.ImageTools.EncodePng(b)!);
+        return F(name);
+    }
+
+    /// <summary>Cor média de cada quadro (R, G, B).</summary>
+    private static async Task<List<(int R, int G, int B)>> Frames(string file)
+    {
+        var raw = await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-i", file, "-map", "0:v", "-vf", "scale=1:1:in_color_matrix=bt709,format=rgb24", "-f", "rawvideo", "pipe:1" });
+        return Enumerable.Range(0, raw.Length / 3).Select(i => ((int)raw[i * 3], (int)raw[i * 3 + 1], (int)raw[i * 3 + 2])).ToList();
+    }
+
+    private static string Main((int R, int G, int B) c) => c.R > 170 && c.G < 90 && c.B < 90 ? "vermelho" : c.G > 90 && c.R < 90 && c.B < 90 ? "verde" : c.B > 170 && c.R < 90 && c.G < 90 ? "azul" : $"{c}";
+
+    private static async Task<(VideoSources S, VideoPlan.Timeline T, string Out)> Render(VideoOptions o, VideoSources s, string output)
+    {
+        s = s with { Info = await VideoTools.Probe(s.Main), EndInfo = s.End != null ? await VideoTools.Probe(s.End) : null, CoverSize = (400, 400) };
+        await VideoTools.Run("ffmpeg", VideoPlan.Render(o, s, output));
+        return (s, VideoPlan.Plan(o, s), output);
+    }
+
+    [Theory]
+    [InlineData("30", VideoJoin.Cut)]
+    [InlineData("30000/1001", VideoJoin.Fade)]
+    [InlineData("25", VideoJoin.Black)]
+    public async Task CoverMainAndEndAreExact(string rate, VideoJoin join)
+    {
+        if (!Ready) return;
+        var main = await Video("m.mp4", "green", "360x640", 2, true, rate);
+        var end = await Video("e.mp4", "blue", "640x360", 1.5, true, rate);
+        var o = new VideoOptions { Join = join, Fit = VideoFit.Cover };
+        var (_, t, output) = await Render(o, new VideoSources { Main = main, Cover = Picture("c.png", SKColors.Red), End = end }, F("o.mp4"));
+        var frames = await Frames(output);
+        Assert.Equal(t.TotalFrames, frames.Count);
+        Assert.Equal("vermelho", Main(frames[0]));
+        Assert.Equal("verde", Main(frames[1]));
+        Assert.Equal("azul", Main(frames[^1]));
+        Assert.Equal("verde", Main(frames[t.BodyFrames - 20]));
+        var info = await VideoTools.Probe(output);
+        Assert.Equal((1080, 1920, true), (info.Width, info.Height, info.HasAudio));
+        Assert.InRange(info.Duration, t.Duration - 0.05, t.Duration + 0.05);
+    }
+
+    [Fact]
+    public async Task MetadataIsRemovedOrKept()
+    {
+        if (!Ready) return;
+        var main = await Video("m.mp4", "green", "360x640", 1, true);
+        static string Raw(string f) => Encoding.Latin1.GetString(File.ReadAllBytes(f));
+        Assert.Contains("SEGREDO", Raw(main));
+        await Render(new VideoOptions(), new VideoSources { Main = main }, F("limpo.mp4"));
+        var clean = Raw(F("limpo.mp4"));
+        Assert.DoesNotContain("SEGREDO", clean);
+        Assert.DoesNotContain("Lavf", clean);
+        Assert.DoesNotContain("x264", clean);
+        await Render(new VideoOptions { CleanMetadata = false }, new VideoSources { Main = main }, F("mantido.mp4"));
+        Assert.Contains("SEGREDO", Raw(F("mantido.mp4")));
+    }
+
+    [Fact]
+    public async Task CleanModeKeepsEveryFrameAndChangesTheHash()
+    {
+        if (!Ready) return;
+        var main = await Video("m.mp4", "green", "360x640", 2, true);
+        await VideoTools.Run("ffmpeg", VideoPlan.Clean(await VideoTools.Probe(main), main, F("c.mp4")));
+        async Task<string> Pictures(string f) => Encoding.UTF8.GetString(await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-i", f, "-map", "0:v", "-f", "framemd5", "pipe:1" }));
+        Assert.Equal(await Pictures(main), await Pictures(F("c.mp4")));
+        Assert.NotEqual(SHA256.HashData(File.ReadAllBytes(main)), SHA256.HashData(File.ReadAllBytes(F("c.mp4"))));
+        Assert.DoesNotContain("SEGREDO", Encoding.Latin1.GetString(File.ReadAllBytes(F("c.mp4"))));
+    }
+
+    [Fact]
+    public async Task SoundFollowsTheChoice()
+    {
+        if (!Ready) return;
+        var silent = await Video("m.mp4", "green", "360x640", 1, false);
+        var end = await Video("e.mp4", "blue", "360x640", 1, true);
+        await Render(new VideoOptions(), new VideoSources { Main = silent }, F("a.mp4"));
+        Assert.False((await VideoTools.Probe(F("a.mp4"))).HasAudio);
+        await Render(new VideoOptions(), new VideoSources { Main = silent, End = end }, F("b.mp4"));
+        Assert.True((await VideoTools.Probe(F("b.mp4"))).HasAudio);
+        await Render(new VideoOptions { Sound = VideoSound.Mute }, new VideoSources { Main = end, End = end }, F("c.mp4"));
+        Assert.False((await VideoTools.Probe(F("c.mp4"))).HasAudio);
+        await Render(new VideoOptions { Sound = VideoSound.Mix, LevelSound = true, Speed = 0.5 }, new VideoSources { Main = end, Music = end }, F("d.mp4"));
+        var d = await VideoTools.Probe(F("d.mp4"));
+        Assert.True(d.HasAudio);
+        Assert.InRange(d.Duration, 1.95, 2.05);
+    }
+
+    [Fact]
+    public async Task PreviewFramesComeOutInAllMoments()
+    {
+        if (!Ready) return;
+        var main = await Video("m.mp4", "green", "640x360", 2, false);
+        var s = new VideoSources
+        {
+            Main = main, Info = await VideoTools.Probe(main), Cover = Picture("c.png", SKColors.Red), CoverSize = (400, 400),
+            End = Picture("f.png", SKColors.Blue, 300, 600), EndSize = (300, 600), Logo = Picture("l.png", SKColors.Red, 200, 100),
+        };
+        var o = new VideoOptions { LogoEnabled = true, Brightness = 10, Sharpen = true };
+        foreach (var fit in VideoLabels.All<VideoFit>())
+        foreach (var moment in VideoLabels.All<VideoMoment>())
+        {
+            o.Fit = fit;
+            using var b = SKBitmap.Decode(await VideoTools.Run("ffmpeg", VideoPlan.ResultFrame(moment, o, s, 1)));
+            Assert.Equal((540, 960), (b.Width, b.Height));
+            // logo em cima, à direita, dentro da área segura
+            if (moment == VideoMoment.Main) Assert.True(b.GetPixel(460, 150).Red > 180, $"{fit}: {b.GetPixel(460, 150)}");
+        }
+        await VideoTools.Run("ffmpeg", VideoPlan.CoverImage(o, s, F("capa.jpg")));
+        using var jpg = SKBitmap.Decode(F("capa.jpg"));
+        Assert.Equal((1080, 1920), (jpg.Width, jpg.Height));
+    }
+
+    [Fact]
+    public async Task CancelledOrBrokenVideoLeavesNothingBehind()
+    {
+        if (!Ready) return;
+        var main = await Video("m.mp4", "green", "720x1280", 20, true);
+        var s = new VideoSources { Main = main, Info = await VideoTools.Probe(main) };
+        Directory.CreateDirectory(F("saida"));
+        using var cts = new CancellationTokenSource(700);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => VideoTools.Write(F("saida/x.mp4"), t => VideoPlan.Render(new VideoOptions(), s, t), 20, null, cts.Token));
+        File.WriteAllText(F("ruim.mp4"), "isto não é um vídeo");
+        var e = await Assert.ThrowsAsync<VideoFailure>(() => VideoTools.Probe(F("ruim.mp4")));
+        Assert.Contains("corrompido", e.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(F("saida")));
+    }
+}

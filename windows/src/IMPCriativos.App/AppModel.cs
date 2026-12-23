@@ -16,6 +16,8 @@ public abstract record SidebarItem
     public sealed record CleanOnly : SidebarItem;
     /// <summary>1.0.0-beta.21: Camuflador (Stories 9:16; até a beta.30, "Otimizador em Lote"), 100% local, sem IA.</summary>
     public sealed record StoryOptimizer : SidebarItem;
+    /// <summary>1.0.0-beta.32: Editor de vídeo, 100% local, sem IA.</summary>
+    public sealed record VideoEditor : SidebarItem;
     public sealed record JobItem(Guid Id) : SidebarItem;
     public sealed record Logs : SidebarItem;
     public sealed record Settings(SettingsTab Tab = SettingsTab.General) : SidebarItem;

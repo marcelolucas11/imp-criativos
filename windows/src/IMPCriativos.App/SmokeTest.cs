@@ -9,6 +9,7 @@ using IMPCriativos.Core.Models;
 using IMPCriativos.Core.Providers;
 using IMPCriativos.Core.Story;
 using IMPCriativos.Core.Storage;
+using IMPCriativos.Core.Video;
 using SkiaSharp;
 
 namespace IMPCriativos.App;
@@ -189,6 +190,13 @@ public static class SmokeTest
         batch.Add(images);
         Check(batch.Items.Count == 3, $"Camuflador aceitou as 3 imagens ({batch.Items.Count})");
 
+        // Editor de vídeo: 3 vídeos fabricados, duas capas, vídeo no final e logo
+        var videos = await MakeVideos(inputs);
+        var editor = VideoBatch.Shared;
+        var videoOut = Path.Combine(folder, "videos");
+        Directory.CreateDirectory(videoOut);
+        editor.SetOutputFolder(videoOut);
+
         Check(HelpGuide.Topics.Length > 0, "tutorial carregado");
         var window = new MainWindow { Width = 1360, Height = 900, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
         window.Show();
@@ -200,6 +208,7 @@ public static class SmokeTest
             ("02-novo-lote", new SidebarItem.NewJob()),
             ("03-limpar-logo", new SidebarItem.CleanOnly()),
             ("04-camuflador", new SidebarItem.StoryOptimizer()),
+            ("11-editor-de-video-vazio", new SidebarItem.VideoEditor()),
             ("05-lote", new SidebarItem.JobItem(job.Id)),
             ("07-historico", new SidebarItem.Logs()),
             ("08-config-geral", new SidebarItem.Settings()),
@@ -218,6 +227,10 @@ public static class SmokeTest
                 {
                     await WaitFor(() => !batch.PreviewLoading && batch.PreviewAfter != null);
                     await Pump(600);
+                    // trocar uma opção redesenha a tela inteira
+                    window.CurrentPage!.Rerender();
+                    await Pump(300);
+                    Ok("Camuflador redesenhado depois de trocar uma opção");
                 }
                 Capture(window, Path.Combine(shots, name + ".png"));
                 Ok($"tela {name} aberta e capturada");
@@ -308,6 +321,95 @@ public static class SmokeTest
             Check(error == null && File.Exists(zipPath) && new FileInfo(zipPath).Length > 1000, "Baixar Tudo (.ZIP) gerou o arquivo" + (error != null ? $": {error}" : ""));
         }
 
+        await VideoSteps(window, model, editor, videos, images, folder, shots);
         window.Hide();
+    }
+
+    /// <summary>Vídeos de teste gerados pelo próprio FFmpeg do app: vertical com som e dados de GPS, horizontal sem som e o final.</summary>
+    private static async Task<string[]> MakeVideos(string folder)
+    {
+        async Task<string> Make(string name, string size, int seconds, bool sound)
+        {
+            var path = Path.Combine(folder, name);
+            var a = new List<string> { "-v", "error", "-y", "-f", "lavfi", "-i", $"testsrc2=s={size}:r=30:d={seconds}" };
+            if (sound) a.AddRange(new[] { "-f", "lavfi", "-i", $"sine=440:d={seconds}" });
+            a.AddRange(new[] { "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p" });
+            if (sound) a.AddRange(new[] { "-c:a", "aac" });
+            a.AddRange(new[] { "-metadata", "title=SEGREDO", "-metadata", "comment=SEGREDO", path });
+            await VideoTools.Run("ffmpeg", a);
+            return path;
+        }
+        Check(VideoTools.Available, "ffmpeg e ffprobe estão junto do app");
+        return new[] { await Make("anuncio vertical.mp4", "720x1280", 4, true), await Make("anuncio horizontal.mp4", "1280x720", 3, false), await Make("final.mp4", "1080x1920", 2, true) };
+    }
+
+    private static async Task VideoSteps(MainWindow window, AppModel model, VideoBatch editor, string[] videos, string[] images, string folder, string shots)
+    {
+        try
+        {
+            editor.Add(videos.Take(2));
+            Check(editor.Items.Count == 2, $"Editor de vídeo aceitou os 2 vídeos ({editor.Items.Count})");
+            await WaitFor(() => editor.Items.All(i => i.Info != null && i.Thumb != null));
+            Check(editor.Items.All(i => i.Info != null && i.Thumb != null), "dados e miniaturas dos vídeos lidos");
+            editor.Edit(o =>
+            {
+                o.CoverEnabled = true;
+                o.CoverFiles = new() { images[0], images[1] };
+                o.CoverImage = true;
+                o.EndEnabled = true;
+                o.EndFile = videos[2];
+                o.LogoEnabled = true;
+                o.LogoFile = images[1];
+                o.LogoSize = 15;
+            });
+            model.Selection = new SidebarItem.VideoEditor();
+            await Pump(600);
+            await WaitFor(() => !editor.PreviewLoading && editor.PreviewAfter != null);
+            await Pump(600);
+            Check(editor.PreviewAfter != null, "prévia do vídeo desenhada" + (editor.PreviewError != null ? $": {editor.PreviewError}" : ""));
+            Capture(window, Path.Combine(shots, "12-editor-de-video.png"));
+            window.CurrentPage!.Rerender();
+            await Pump(400);
+            Scroll(window, 0.42);
+            await Pump(400);
+            Capture(window, Path.Combine(shots, "13-editor-de-video-meio.png"));
+            Scroll(window, 1);
+            await Pump(400);
+            Capture(window, Path.Combine(shots, "14-editor-de-video-fim.png"));
+
+            var player = new VideoPreviewWindow { Owner = window, Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual };
+            player.Show();
+            await WaitFor(() => editor.ClipPath != null || editor.ClipError != null, 90000);
+            await Pump(1500);
+            Check(editor.ClipPath != null, "Assistir prévia montou o vídeo" + (editor.ClipError != null ? $": {editor.ClipError}" : ""));
+            Capture(player, Path.Combine(shots, "15-assistir-previa.png"));
+            player.Close();
+
+            await editor.Start();
+            await WaitFor(() => !editor.Running, 180000);
+            Check(editor.DoneCount == 2 && editor.WrittenOutputs == 4,
+                $"Editor de vídeo gravou 4 arquivos, um por capa ({editor.WrittenOutputs})" + string.Concat(editor.Items.Where(i => i.Status.Message != null).Select(i => $" {i.Status.Message}")));
+            Scroll(window, 0);
+            await Pump(700);
+            Capture(window, Path.Combine(shots, "16-editor-de-video-pronto.png"));
+            foreach (var file in Directory.GetFiles(editor.LastRunFolder!, "*.mp4"))
+            {
+                var info = await VideoTools.Probe(file);
+                Check(info.Width == 1080 && info.Height == 1920 && info.HasAudio, $"{Path.GetFileName(file)}: {VideoPlan.Describe(info)}");
+                Check(!System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file)).Contains("SEGREDO"), $"{Path.GetFileName(file)}: sem os metadados do original");
+            }
+            Check(Directory.GetFiles(editor.LastRunFolder!, "*.jpg").Length == 4, "capas salvas em JPG");
+        }
+        catch (Exception e)
+        {
+            Fail($"editor de vídeo: {e}");
+        }
+    }
+
+    /// <summary>Rola a tela aberta (0 = topo, 1 = fim).</summary>
+    private static void Scroll(MainWindow window, double part)
+    {
+        if ((window.CurrentPage?.Content as System.Windows.Controls.DockPanel)?.Children.OfType<System.Windows.Controls.ScrollViewer>().FirstOrDefault() is { } sv)
+            sv.ScrollToVerticalOffset(sv.ScrollableHeight * part);
     }
 }

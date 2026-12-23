@@ -4,7 +4,7 @@ import Foundation
 /// Os textos são os mesmos de `HelpGuide.cs` (Windows); a paridade é conferida no CI (chave "guia").
 /// `{cmd}` e `{cmdshift}` viram o atalho de cada sistema.
 struct HelpTopic: Identifiable {
-    enum Kind: String { case key, batch, prompts, clean, stories, review, help, update, keyboard }
+    enum Kind: String { case key, batch, prompts, clean, stories, video, review, help, update, keyboard }
 
     let kind: Kind
     let title: String
@@ -18,7 +18,7 @@ struct HelpTopic: Identifiable {
 enum HelpGuide {
     static let topics: [HelpTopic] = [
         HelpTopic(kind: .key, title: "Antes de começar",
-                  intro: "Novo lote e Limpar logo usam IA e precisam de uma chave de API. O Camuflador roda no computador e não precisa de chave.",
+                  intro: "Novo lote e Limpar logo usam IA e precisam de uma chave de API. O Camuflador e o Editor de vídeo rodam no computador e não precisam de chave.",
                   steps: [
                       "Abra Configurações → IA e chaves.",
                       "Crie a chave em aistudio.google.com (Gemini) ou platform.openai.com (OpenAI).",
@@ -64,6 +64,17 @@ enum HelpGuide {
                       "Escolha a pasta de saída e clique em Processar lote.",
                   ],
                   tip: "O Camuflador não muda as regras da Meta: o anúncio continua passando pela análise e precisa seguir as políticas dela."),
+        HelpTopic(kind: .video, title: "Editor de vídeo",
+                  intro: "Edita até 50 vídeos de uma vez: capa no primeiro frame, vídeo no final, formato, corte, logo, som e limpeza. Roda no computador, sem IA e sem custo.",
+                  steps: [
+                      "Arraste os vídeos ou uma pasta. As opções valem para todos os vídeos da lista.",
+                      "Escolha Editar, ou Só limpar para tirar os metadados sem recodificar.",
+                      "Em Capa, ponha a imagem que vai no primeiro frame. Com mais de uma, cada vídeo sai em uma versão por capa.",
+                      "Em Final, ponha o vídeo ou a imagem que entra depois de cada criativo.",
+                      "Ajuste formato, corte, imagem, logo e som. Cada parte tem a sua chave.",
+                      "Clique em Assistir prévia para ver o resultado, escolha a pasta de saída e clique em Processar lote.",
+                  ],
+                  tip: "Limpar hash e metadados tira os dados do arquivo, mas não muda o que aparece no vídeo nem as regras da Meta. Para testar criativos, troque a capa, a abertura ou o final: é isso que conta como anúncio diferente."),
         HelpTopic(kind: .review, title: "Revisar e baixar",
                   intro: "Nada é exportado sem a sua aprovação.",
                   steps: [
@@ -94,6 +105,7 @@ enum HelpGuide {
                       "{cmd}N abre Novo lote.",
                       "{cmdshift}L abre Limpar logo.",
                       "{cmdshift}O abre o Camuflador.",
+                      "{cmdshift}E abre o Editor de vídeo.",
                       "{cmd}, abre Configurações.",
                   ],
                   tip: nil),
