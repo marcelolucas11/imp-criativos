@@ -15,6 +15,7 @@ struct ModelMenu: View {
     private func item(_ p: ProviderKind, _ model: String, label: String) -> some View {
         let choice = ModelChoice(provider: p, model: model)
         return Toggle(label, isOn: Binding(get: { selection == choice }, set: { _ in onSelect(choice) }))
+            .toggleStyle(.automatic)
     }
 
     var body: some View {
@@ -43,6 +44,7 @@ struct ModelMenu: View {
             if allowNone {
                 Divider()
                 Toggle(noneLabel, isOn: Binding(get: { selection == nil }, set: { _ in onSelect(nil) }))
+                    .toggleStyle(.automatic)
             }
         } label: {
             Text(selection.map { "\($0.provider.label)  ›  \($0.model)" } ?? noneLabel)

@@ -97,16 +97,22 @@ struct StoryOptimizerView: View {
     // MARK: - Controles
 
     private var controls: some View {
-        Form {
-            Section("Enquadramento 9:16") {
-                Picker("Modo", selection: $batch.options.fit) {
-                    ForEach(StoryFit.allCases) { Text($0.label).tag($0) }
+        VStack(alignment: .leading, spacing: 18) {
+            FormSection("Enquadramento 9:16") {
+                SegmentedRow("Modo") {
+                    Picker("Modo", selection: $batch.options.fit) {
+                        ForEach(StoryFit.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(batch.options.fit.hint).font(.caption).foregroundStyle(.secondary)
                 if batch.options.fit == .solid {
-                    Picker("Cor de fundo", selection: $batch.options.solidColor) {
-                        ForEach(StorySolidColor.allCases) { Text($0.label).tag($0) }
+                    LabeledContent("Cor de fundo") {
+                        Picker("Cor de fundo", selection: $batch.options.solidColor) {
+                            ForEach(StorySolidColor.allCases) { Text($0.label).tag($0) }
+                        }
+                            .labelsHidden()
+                            .fixedSize()
                     }
                     if batch.options.solidColor == .custom {
                         ColorPicker("Cor", selection: colorBinding, supportsOpacity: false)
@@ -114,11 +120,13 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Variações sutis") {
-                Picker("Intensidade", selection: $batch.options.intensity) {
-                    ForEach(StoryIntensity.allCases) { Text($0.label).tag($0) }
+            FormSection("Variações sutis") {
+                SegmentedRow("Intensidade") {
+                    Picker("Intensidade", selection: $batch.options.intensity) {
+                        ForEach(StoryIntensity.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(batch.options.intensity.hint)
                     .font(.caption)
                     .foregroundStyle(batch.options.intensity == .aggressive ? Brand.warning : .secondary)
@@ -153,13 +161,15 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Linhas diagonais") {
+            FormSection("Linhas diagonais") {
                 Toggle("Linhas diagonais", isOn: linesEnabledBinding)
                 if batch.options.linesEnabled {
-                    Picker("Estilo", selection: lineStyleBinding) {
-                        ForEach(StoryLineStyle.allCases) { Text($0.label).tag($0) }
+                    SegmentedRow("Estilo") {
+                        Picker("Estilo", selection: lineStyleBinding) {
+                            ForEach(StoryLineStyle.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                     Text(batch.options.lineStyle.hint)
                         .font(.caption).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 6) {
@@ -178,11 +188,13 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Intensidade das texturas") {
-                Picker("Nível", selection: texturePresetBinding) {
-                    ForEach(StoryTexturePreset.allCases) { Text($0.label).tag($0) }
+            FormSection("Intensidade das texturas") {
+                SegmentedRow("Nível") {
+                    Picker("Nível", selection: texturePresetBinding) {
+                        ForEach(StoryTexturePreset.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(batch.options.texturePreset.hint)
                     .font(.caption)
                     .foregroundStyle(batch.options.texturePreset == .intense ? Brand.warning : .secondary)
@@ -198,14 +210,16 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Saída") {
-                Picker("Formato", selection: $batch.options.format) {
-                    ForEach(StoryOutputFormat.allCases) { Text($0.label).tag($0) }
+            FormSection("Saída") {
+                SegmentedRow("Formato") {
+                    Picker("Formato", selection: $batch.options.format) {
+                        ForEach(StoryOutputFormat.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(StoryOptions.formatHint(batch.options))
                     .font(.caption).foregroundStyle(.secondary)
-                Stepper(value: $batch.options.versionsPerImage, in: StoryOptions.versionsRange) {
+                StepperRow(value: $batch.options.versionsPerImage, in: StoryOptions.versionsRange) {
                     LabeledContent("Versões por imagem") {
                         Text("\(batch.options.versions)").monospacedDigit()
                     }
@@ -214,10 +228,17 @@ struct StoryOptimizerView: View {
                     Text("Cada versão sai com um sorteio diferente (story_001_v1, story_001_v2…). Total: \(batch.items.count * batch.options.versions) arquivos.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Picker("Nomes", selection: $batch.options.naming) {
-                    ForEach(StoryNaming.allCases) { Text($0.label).tag($0) }
+                LabeledContent("Nomes") {
+                    Picker("Nomes", selection: $batch.options.naming) {
+                        ForEach(StoryNaming.allCases) { Text($0.label).tag($0) }
+                    }
+                        .labelsHidden()
+                        .fixedSize()
                 }
-                TextField("Prefixo", text: $batch.options.prefix, prompt: Text("story"))
+                LabeledContent("Prefixo") {
+                    TextField("Prefixo", text: $batch.options.prefix, prompt: Text("story"))
+                        .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 200)
+                }
                 Text("Exemplo: " + StoryNames.fileName(index: 1, total: max(batch.items.count, 1), prefix: batch.options.prefix,
                                                        code: "a8f3k", naming: batch.options.naming,
                                                        ext: batch.options.format.fileExtension,
@@ -240,8 +261,6 @@ struct StoryOptimizerView: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollDisabled(true)
         .disabled(batch.running)
     }
 
@@ -281,11 +300,13 @@ struct StoryOptimizerView: View {
         }
         Toggle("Deslocamento de canal (R ou B)", isOn: $batch.options.custom.chromaticShift)
         if batch.options.custom.chromaticShift {
-            Picker("Deslocamento máximo", selection: $batch.options.custom.chromaticMaxPixels) {
-                Text("1px").tag(1)
-                Text("até 2px").tag(2)
+            SegmentedRow("Deslocamento máximo") {
+                Picker("Deslocamento máximo", selection: $batch.options.custom.chromaticMaxPixels) {
+                    Text("1px").tag(1)
+                    Text("até 2px").tag(2)
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
         }
         Toggle("Granulação de filme (overlay / soft-light)", isOn: $batch.options.custom.filmGrain)
         if batch.options.custom.filmGrain {
@@ -341,10 +362,12 @@ struct StoryOptimizerView: View {
                     Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Picker("Mistura", selection: $batch.options.customLines.blend) {
-                        ForEach(StoryLineBlend.allCases) { Text($0.label).tag($0) }
+                    SegmentedRow("Mistura") {
+                        Picker("Mistura", selection: $batch.options.customLines.blend) {
+                            ForEach(StoryLineBlend.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("**Hard-light:** a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.")
                         Text("**Overlay:** depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.")

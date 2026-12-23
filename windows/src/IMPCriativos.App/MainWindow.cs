@@ -104,7 +104,7 @@ public sealed class MainWindow : Window
         try { mark.Source = new BitmapImage(new Uri("pack://application:,,,/Resources/BrandMark.png")); } catch { }
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 14, 16, 12) };
         brand.Children.Add(mark);
-        brand.Children.Add(U.V(0, U.T("IMP Criativos", 15, bold: true, wrap: false), U.Caption($"{Niche.Name} · v{AppInfo.Version}")));
+        brand.Children.Add(U.V(0, U.T("IMP Criativos", 15, bold: true, wrap: false), U.Caption($"v{AppInfo.Version}")));
         _sidebar.Children.Add(brand);
 
         var unseen = _model.Log.UnseenErrors;

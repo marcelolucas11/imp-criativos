@@ -296,3 +296,93 @@ private struct FileTile: View {
             .help(url.lastPathComponent)
     }
 }
+
+// MARK: - Formulários (Configurações, Prompts de variação e Camuflador)
+
+/// Quadro com título em cima e observação embaixo. Substitui o `Section` do Form do sistema, que tem largura fixa
+/// e outro visual. Dentro dele, chaves e rótulos ocupam a linha toda, com o controle à direita.
+struct FormSection<Content: View, Header: View, Footer: View>: View {
+    private let content: Content
+    private let header: Header
+    private let footer: Footer
+
+    init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header, @ViewBuilder footer: () -> Footer) {
+        self.content = content()
+        self.header = header()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            header.font(.system(size: 14, weight: .semibold))
+            Card(padding: 18) {
+                VStack(alignment: .leading, spacing: 14) { content }
+                    .toggleStyle(RowToggleStyle())
+                    .labeledContentStyle(RowLabeledContentStyle())
+            }
+            footer.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension FormSection where Header == Text, Footer == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
+    }
+}
+
+/// Nome à esquerda e chave à direita.
+struct RowToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+    }
+}
+
+struct RowLabeledContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+            configuration.content
+        }
+    }
+}
+
+/// Nome em cima e botões lado a lado embaixo, na largura toda.
+struct SegmentedRow<Content: View>: View {
+    let title: String
+    let content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+            content.labelsHidden()
+        }
+    }
+}
+
+/// Texto à esquerda e − / + à direita.
+struct StepperRow<Label: View>: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let label: Label
+    init(value: Binding<Int>, in range: ClosedRange<Int>, @ViewBuilder label: () -> Label) {
+        _value = value
+        self.range = range
+        self.label = label()
+    }
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+            Stepper(value: $value, in: range) { label }.labelsHidden()
+        }
+    }
+}

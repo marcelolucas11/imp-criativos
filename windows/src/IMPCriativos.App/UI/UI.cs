@@ -240,7 +240,7 @@ public static class U
         return new Border
         {
             Background = Brand.Field, BorderBrush = Brand.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(2), Child = s,
+            Padding = new Thickness(2), Child = s, HorizontalAlignment = HorizontalAlignment.Left,
         };
     }
 

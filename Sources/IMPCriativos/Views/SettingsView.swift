@@ -18,20 +18,13 @@ struct SettingsView: View {
                 if model.settingsTab == .help {
                     HowToView()
                 } else {
-                    Form {
-                        switch model.settingsTab {
-                        case .general: general
-                        case .ai: ai
-                        case .performance: performance
-                        case .updates: updates
-                        case .help: EmptyView()
-                        }
+                    switch model.settingsTab {
+                    case .general: general
+                    case .ai: ai
+                    case .performance: performance
+                    case .updates: updates
+                    case .help: EmptyView()
                     }
-                    .formStyle(.grouped)
-                    .scrollContentBackground(.hidden)
-                    .scrollDisabled(true)
-                    // o Form agrupado tem margem própria; assim os quadros alinham com o título e as abas
-                    .padding(.horizontal, -20)
                 }
             }
         }
@@ -42,7 +35,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var general: some View {
-        Section("Comportamento") {
+        FormSection("Comportamento") {
             Toggle(isOn: $settings.runInBackground) {
                 VStack(alignment: .leading) {
                     Text("Continuar em segundo plano")
@@ -75,7 +68,7 @@ struct SettingsView: View {
             Toggle("Avisar por notificação quando um lote terminar", isOn: $settings.notifyOnFinish)
         }
 
-        Section("Saída") {
+        FormSection("Saída") {
             HStack {
                 VStack(alignment: .leading) {
                     Text("Pasta padrão de saída")
@@ -91,7 +84,7 @@ struct SettingsView: View {
             }
         }
 
-        Section {
+        FormSection {
             Toggle(isOn: $settings.keepWarningNotices) {
                 VStack(alignment: .leading) {
                     Text("Manter avisos 18+ e de jogo responsável")
@@ -107,7 +100,7 @@ struct SettingsView: View {
             Text("Vale para os próximos lotes e para o que for refeito. Vem desligado de fábrica.")
         }
 
-        Section("Sobre") {
+        FormSection("Sobre") {
             LabeledContent("Feito para") {
                 Text(Niche.summary)
             }
@@ -122,7 +115,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var ai: some View {
-        Section {
+        FormSection {
             APIKeyRow(provider: .gemini, help: "Crie em aistudio.google.com → Get API key")
             APIKeyRow(provider: .openai, help: "Crie em platform.openai.com → API keys")
         } header: {
@@ -131,18 +124,26 @@ struct SettingsView: View {
             Text("As chaves ficam salvas só neste Mac, num arquivo que apenas a sua conta do Mac consegue ler. Nunca vão para o GitHub nem para outro lugar. Cada pessoa usa as próprias chaves.")
         }
 
-        Section {
+        FormSection {
             ForEach(AIStage.allCases) { st in
                 StageAIRow(stage: st)
                     .disabled(st == .planning && !settings.planningEnabled)
                     .opacity(st == .planning && !settings.planningEnabled ? 0.5 : 1)
             }
             Toggle("Planejar cada criativo com IA mais forte (recomendado)", isOn: $settings.planningEnabled)
-            Picker("OpenAI — qualidade da imagem", selection: $settings.openaiQuality) {
-                Text("Baixa").tag("low"); Text("Média").tag("medium"); Text("Alta").tag("high")
+            LabeledContent("OpenAI — qualidade da imagem") {
+                Picker("OpenAI — qualidade da imagem", selection: $settings.openaiQuality) {
+                    Text("Baixa").tag("low"); Text("Média").tag("medium"); Text("Alta").tag("high")
+                }
+                    .labelsHidden()
+                    .fixedSize()
             }
-            Picker("Formato do criativo", selection: $settings.defaultFormat) {
-                ForEach(MetaFormat.allCases) { Text($0.label).tag($0) }
+            LabeledContent("Formato do criativo") {
+                Picker("Formato do criativo", selection: $settings.defaultFormat) {
+                    ForEach(MetaFormat.allCases) { Text($0.label).tag($0) }
+                }
+                    .labelsHidden()
+                    .fixedSize()
             }
             HStack(spacing: 10) {
                 Button {
@@ -166,7 +167,7 @@ struct SettingsView: View {
             Text("Clique no modelo para escolher a plataforma e a versão de cada etapa, e qual IA assume se ela der erro. A lista já traz todos os modelos de cada plataforma que funcionam no app, mesmo sem chave; lançamentos novos que a sua chave enxergar aparecem no fim (\"Atualizar lista\"). O planejamento também interpreta as instruções do lote.")
         }
 
-        Section {
+        FormSection {
             LabeledContent("Gemini — por imagem (US$)") {
                 TextField("", value: $settings.priceGeminiImage, format: .number.precision(.fractionLength(3))).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 90)
             }
@@ -188,16 +189,16 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var performance: some View {
-        Section("Processamento") {
-            Stepper(value: $settings.maxConcurrent, in: 1...8) {
+        FormSection("Processamento") {
+            StepperRow(value: $settings.maxConcurrent, in: 1...8) {
                 Text("Criativos processados ao mesmo tempo: **\(settings.maxConcurrent)**")
             }
         }
 
         SpeedSection()
 
-        Section {
-            Stepper(value: $settings.retryAttempts, in: 1...10) {
+        FormSection {
+            StepperRow(value: $settings.retryAttempts, in: 1...10) {
                 VStack(alignment: .leading) {
                     Text("Tentativas em erro temporário: **\(settings.retryAttempts)**")
                     Text("Esperas crescentes: ~2s, 5s, 10s, 20s, 40s… (respeita o tempo pedido pelo servidor).")
@@ -233,7 +234,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var updates: some View {
-        Section("Atualizações") {
+        FormSection("Atualizações") {
             LabeledContent("Versão instalada") { Text("\(AppInfo.version) (build \(AppInfo.build))").monospacedDigit() }
             Toggle("Receber versões beta", isOn: $settings.includeBetaUpdates)
             Toggle("Buscar atualização ao abrir o app", isOn: $settings.checkUpdatesOnLaunch)
@@ -454,8 +455,8 @@ struct SpeedSection: View {
     @ObservedObject private var speed = SpeedMonitor.shared
 
     var body: some View {
-        Section {
-            Stepper(value: $settings.maxImageRequests, in: 1...6) {
+        FormSection {
+            StepperRow(value: $settings.maxImageRequests, in: 1...6) {
                 VStack(alignment: .leading) {
                     Text("Velocidade original: **\(settings.maxImageRequests)** pedidos de imagem ao mesmo tempo por IA")
                     Text("Somando todos os lotes. É para onde o app volta quando algo indica risco.")
@@ -469,7 +470,7 @@ struct SpeedSection: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Stepper(value: $settings.fastImageCeiling, in: max(1, settings.maxImageRequests)...8) {
+            StepperRow(value: $settings.fastImageCeiling, in: max(1, settings.maxImageRequests)...8) {
                 VStack(alignment: .leading) {
                     Text("Teto do modo rápido: **\(max(settings.fastImageCeiling, settings.maxImageRequests))** pedidos de imagem ao mesmo tempo por IA")
                     Text("Limite máximo, mesmo com tudo indo bem. Contas novas na OpenAI costumam ter limite baixo por minuto; o app desce sozinho se bater nele.")

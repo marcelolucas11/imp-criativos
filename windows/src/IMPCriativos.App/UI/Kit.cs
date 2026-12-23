@@ -185,6 +185,13 @@ public static class Kit
         return new Border { Background = Brand.SurfaceRaised, CornerRadius = new CornerRadius(13), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 8), Child = s };
     }
 
+    /// <summary>Nome em cima e o controle embaixo (botões lado a lado que precisam de largura).</summary>
+    public static StackPanel Stacked(string title, FrameworkElement control)
+    {
+        control.HorizontalAlignment = HorizontalAlignment.Left;
+        return U.V(7, U.T(title), control);
+    }
+
     /// <summary>Quantidade com − e +.</summary>
     public static StackPanel Counter(int value, int min, int max, Action<int> set)
     {

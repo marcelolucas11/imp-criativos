@@ -53,6 +53,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Brand.background)
+            .toolbarBackground(Brand.bar, for: .windowToolbar)
         }
         .frame(minWidth: 1020, minHeight: 680)
         .onAppear { AppDelegate.mainWindowOpened() }
@@ -66,7 +67,7 @@ struct SidebarBrand: View {
             Image("BrandMark").resizable().scaledToFit().frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 0) {
                 Text("IMP Criativos").font(.headline)
-                Text("\(Niche.name) · v\(AppInfo.version)").font(.caption2).foregroundStyle(.secondary)
+                Text("v\(AppInfo.version)").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
         }

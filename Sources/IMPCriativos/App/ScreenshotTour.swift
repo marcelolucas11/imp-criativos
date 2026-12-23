@@ -49,14 +49,18 @@ enum ScreenshotTour {
         batch.options.setLinesEnabled(true)
         batch.add(images)
         model.selection = .storyOptimizer
-        await pause(4)
+        for _ in 0..<40 where batch.previewAfter == nil { await pause(0.5) }
         await shot(window, "07-camuflador", folder)
+
+        scrollToEnd(window)
+        await shot(window, "07-camuflador-fim", folder)
 
         if let job = model.jobs.jobs.first {
             model.selection = .job(job.id)
             await shot(window, "08-lote", folder)
         }
         model.selection = .logs
+        await pause(5)
         await shot(window, "09-historico", folder)
         for tab in SettingsTab.allCases {
             model.openSettings(tab)

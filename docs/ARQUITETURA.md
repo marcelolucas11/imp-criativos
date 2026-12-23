@@ -35,7 +35,7 @@ Pasta de criativos
   sem custo). A análise continua, mas **não** limpa sozinha: marca encontrada vira só alerta na revisão.
   "Refazer" na limpeza de uma imagem (`forceClean`) limpa de verdade aquela imagem. Chaves exigidas: variações e análise.
 
-## Otimizador em Lote (Stories 9:16) — beta.21
+## Camuflador (Stories 9:16; até a beta.30, "Otimizador em Lote") — beta.21
 
 Aba independente dos lotes de IA (`SidebarItem.storyOptimizer` → `StoryOptimizerView`). Não cria `Job`, não usa provedor de IA,
 não entra na lista de lotes nem na estimativa de custo; o resumo de cada execução vai para o Histórico (categoria Exportação).
@@ -108,7 +108,7 @@ usado por todos os prompts:
 | `promptContext` | Planejamento, interpretação, limpeza, variações, análise, checagem | Toda IA sabe que é criativo de cassino/bet |
 | `mainSubject` | Variações | "Assunto principal" = personagem/mascote 3D, jogo (tela, rolos, símbolos, gemas, grade, roleta, cartas, objeto voador), celular com o app, pessoa, atleta, bola, ou a própria oferta |
 | `characterRules` | Variações (e uma linha na limpeza; o planejamento descreve o personagem em `variation_rules`) | Mesmo personagem 3D em todas as variações (desenho, cores, roupa, acessórios, acabamento 3D); só pose/expressão/ângulo mudam; nunca outro personagem nem visual mais infantil (Portaria Interministerial nº 73/2026) |
-| `noticesRule` | Limpeza, planejamento, variações, tentativa neutra | Segue a chave **Configurações → Avisos do criativo** (`AppSettings.keepWarningNotices`, UserDefaults `keepWarningNotices`, **desligada de fábrica**). Desligada: remove 18+, "Jogue com responsabilidade" e advertências (fora do texto final, sem recriar). Ligada: mantém os que já estão no criativo; se o aviso tiver a marca, sai só a marca |
+| `noticesRule` | Limpeza, planejamento, variações, tentativa neutra | Segue a chave **Configurações → Geral → Avisos do criativo** (`AppSettings.keepWarningNotices`, UserDefaults `keepWarningNotices`, **desligada de fábrica**). Desligada: remove 18+, "Jogue com responsabilidade" e advertências (fora do texto final, sem recriar). Ligada: mantém os que já estão no criativo; se o aviso tiver a marca, sai só a marca |
 | `coherenceRules` | Variações | Mesmo jogo/esporte e oferta; proibido adicionar palavras, números, odds, multiplicadores, valores, bônus, dinheiro, pessoas, logos, selos ou promessa de ganho |
 
 `Prompts.neutral` (nova tentativa em bloqueio) descreve o anúncio como de operador de cassino e apostas licenciado no Brasil, só para adultos.
@@ -127,7 +127,7 @@ guarda o número do eixo no catálogo (`Variation.axisNumber`), mostrado na revi
   combinar com o tema da referência, a IA adapta o eixo ao tema.
 - **Rodízio** (`JobStore.createJob`): com `ClientProfile.rotatesAxes` ligado (padrão; campo `axisRotation`, nil = ligado),
   a variação `i` do criativo `n` usa `axes[(n × variações + i) % axes.count]`; desligado, usa `axes[i % axes.count]`.
-  A chave fica ao lado do título "Eixos de variação" na tela de Clientes.
+  A chave fica ao lado do título "Eixos de variação" na janela Prompts de variação.
 - **Catálogo do app** (`AxisCatalog.builtIn`, gerado em `DefaultAxes.swift` com nome, família, o que muda, risco de texto e prompt):
   janela `AxisCatalogSheet` com busca, filtro por família e risco, "Ver mais" com o prompt e bolinha que põe/tira o eixo
   da lista do cliente (reconhecido pela instrução).
@@ -174,7 +174,7 @@ etapas interrompidas voltam para "pendente".
 | Análise e checagens | `gemini-3.5-flash-lite` via Interactions | `gpt-5-mini` via `POST /v1/chat/completions` |
 
 Desde a beta.11, cada etapa (limpeza, variações, análise/checagem, planejamento) tem **IA principal** e **reserva**, cada
-uma escolhida como plataforma › modelo em Configurações → Modelos de IA (`AppSettings.stageAI`, tipos em
+uma escolhida como plataforma › modelo em Configurações → IA e chaves (`AppSettings.stageAI`, tipos em
 `Models/AIModels.swift`). Desde a beta.12 o menu mostra uma lista fixa com todos os modelos compatíveis de cada
 plataforma (`BuiltInModels`, agrupados em mais fortes / rápidos / atuais / anteriores), com ou sem chave, e não aceita
 mais nome digitado. Modelos que a chave enxerga na API (`GET /v1beta/models` no Gemini, `GET /v1/models` na OpenAI,
@@ -190,7 +190,7 @@ nova tentativa em `auto` se recusado). A exportação ajusta para o tamanho fina
 - **Classificação** (`AIErrorKind` em `HTTP.swift`): temporário (408/5xx), limite (429), conexão, bloqueio de conteúdo,
   chave, modelo inexistente (404), pedido recusado (400) e outros. Só os três primeiros são repetidos.
 - **Tentativas** (`HTTP.send`): padrão 6, com espera ~2s, 5s, 10s, 20s, 40s (±30% aleatório, máx. 90s) e respeito ao
-  `Retry-After`. Configurável em Configurações → Erros e tentativas.
+  `Retry-After`. Configurável em Configurações → Desempenho.
 - **Fila por IA** (`ProviderGate`): limita pedidos simultâneos de imagem por provedor somando todos os lotes (padrão 2;
   análise 4). Quando a IA responde 429/5xx, a fila daquela IA pausa por alguns segundos para os outros pedidos não
   insistirem juntos.
@@ -327,3 +327,18 @@ na Release (nunca um `.zip`) e atualiza a tag fixa `windows`.
 ## Fora da v1
 
 Vídeos · espanhol · Macs Intel · Windows ARM · envio direto para a Meta · texto aplicado por código com templates · qualquer nicho que não seja cassino ou bet.
+
+## Interface — beta.31
+
+- **Menu lateral:** Início; Criar (Novo lote, Limpar logo, Camuflador); App (Histórico, Configurações); Lotes.
+- **Peças comuns:** `Views/DesignKit.swift` no Mac e `UI/Kit.cs` no Windows (etapa numerada, linha com controle à direita, opções
+  avançadas recolhidas, barra de ação fixa, área de arrastar). Cores em `Brand`.
+- **Prompts de variação:** janela aberta em Novo lote (`PromptsSheet` / `PromptsWindow`). Por baixo continua sendo o `ClientProfile`, com os
+  mesmos arquivos `.impcliente` e a mesma pasta `clients`, para os perfis antigos abrirem sem conversão.
+- **Limpar logo** não usa esses conjuntos: roda com o `ClientProfile.cleanLogo` interno (lista padrão de remoção) mais as instruções do lote.
+  As instruções salvas ficam nas preferências (`savedCleanInstructions`).
+- **Arrastar e anexar:** `ImageIntake` (arquivos ou pastas, sem repetir). `Job.inputFolder` passa a ser a pasta da primeira imagem.
+- **O que foi preenchido** em Novo lote e Limpar logo sobrevive à troca de aba (`NewJobDraft` no Mac; as duas telas são reaproveitadas no Windows).
+- **Configurações** em abas (`SettingsTab`). A aba Como usar lê `HelpGuide`, com os mesmos textos nos dois sistemas (chave `guia` do fixture de paridade).
+- **Conferência visual no CI:** o Mac abre todas as telas com `IMP_SHOTS=<pasta>` (`ScreenshotTour`, só em Debug) e o Windows com o teste de fumaça.
+  As prévias saem no log (`CAPTURA-MAC-B64` e `CAPTURA-B64`).

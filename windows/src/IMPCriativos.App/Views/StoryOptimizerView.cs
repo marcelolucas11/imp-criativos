@@ -186,7 +186,7 @@ public sealed class StoryOptimizerView : Page
         // Enquadramento
         var fit = new List<UIElement?>
         {
-            U.Labeled("Modo", U.Segmented(StoryLabels.Fits, o.Fit, f => f.Label(), v => Edit(x => x.Fit = v)), 120),
+            Kit.Stacked("Modo", U.Segmented(StoryLabels.Fits, o.Fit, f => f.Label(), v => Edit(x => x.Fit = v))),
             U.Caption(o.Fit.Hint()),
         };
         if (o.Fit == StoryFit.Solid)
@@ -218,7 +218,7 @@ public sealed class StoryOptimizerView : Page
         // Variações sutis
         var vars = new List<UIElement?>
         {
-            U.Labeled("Intensidade", U.Segmented(StoryLabels.Intensities, o.Intensity, i => i.Label(), v => Edit(x => x.Intensity = v)), 120),
+            Kit.Stacked("Intensidade", U.Segmented(StoryLabels.Intensities, o.Intensity, i => i.Label(), v => Edit(x => x.Intensity = v))),
             U.Caption(o.Intensity.Hint(), o.Intensity == StoryIntensity.Aggressive ? Brand.Warning : null),
         };
         if (o.Intensity != StoryIntensity.Off)
@@ -238,7 +238,7 @@ public sealed class StoryOptimizerView : Page
         var lines = new List<UIElement?> { U.Toggle("Linhas diagonais", o.LinesEnabled, v => Edit(x => x.SetLinesEnabled(v))) };
         if (o.LinesEnabled)
         {
-            lines.Add(U.Labeled("Estilo", U.Segmented(StoryLabels.Styles, o.LineStyle, st => st.Label(), v => Edit(x => x.SelectLineStyle(v))), 120));
+            lines.Add(Kit.Stacked("Estilo", U.Segmented(StoryLabels.Styles, o.LineStyle, st => st.Label(), v => Edit(x => x.SelectLineStyle(v)))));
             lines.Add(U.Caption(o.LineStyle.Hint()));
             lines.Add(U.V(6, U.T("Direção"), DirectionPicker(o.LineDirection)));
             lines.Add(U.Caption("A força e as medidas das linhas vêm do nível escolhido em \"Intensidade das texturas\", logo abaixo. Cada estilo tem os próprios níveis Sutil, Equilibrado e Intenso. As falhas são sorteadas em cada imagem: 10% das linhas em Desligado, 15% no Sutil, 20% no Equilibrado e 30% no Intenso. No Personalizado você escolhe a porcentagem."));
@@ -254,7 +254,7 @@ public sealed class StoryOptimizerView : Page
         // Intensidade das texturas
         var tex = new List<UIElement?>
         {
-            U.Labeled("Nível", U.Segmented(StoryLabels.Presets, o.TexturePreset, p => p.Label(), v => Edit(x => x.SelectTexturePreset(v))), 120),
+            Kit.Stacked("Nível", U.Segmented(StoryLabels.Presets, o.TexturePreset, p => p.Label(), v => Edit(x => x.SelectTexturePreset(v)))),
             U.Caption(o.TexturePreset.Hint(), o.TexturePreset == StoryTexturePreset.Intense ? Brand.Warning : null),
         };
         if (o.TexturePreset == StoryTexturePreset.Custom) tex.AddRange(TextureControls(o));
@@ -266,7 +266,7 @@ public sealed class StoryOptimizerView : Page
         // Saída
         var outRows = new List<UIElement?>
         {
-            U.Labeled("Formato", U.Segmented(StoryLabels.Formats, o.Format, f => f.Label(), v => Edit(x => x.Format = v)), 120),
+            Kit.Stacked("Formato", U.Segmented(StoryLabels.Formats, o.Format, f => f.Label(), v => Edit(x => x.Format = v))),
             U.Caption(StoryOptions.FormatHint(o)),
             U.Labeled("Versões por imagem", U.H(8,
                 U.Btn("−", () => Edit(x => x.VersionsPerImage = Math.Max(StoryOptions.VersionsMin, x.Versions - 1)), enabled: o.Versions > StoryOptions.VersionsMin),
@@ -379,7 +379,7 @@ public sealed class StoryOptimizerView : Page
             yield return SliderRow("Intensidade máxima dos riscos", c.DiagonalMaxAmplitude, StoryAdjustments.DiagonalRange, 0.5, "até ±{0:0.0} níveis", (x, v) => x.Custom.DiagonalMaxAmplitude = v);
         yield return Toggle("Deslocamento de canal (R ou B)", c.ChromaticShift, (x, v) => x.Custom.ChromaticShift = v);
         if (c.ChromaticShift)
-            yield return U.Labeled("Deslocamento máximo", U.Segmented(new[] { 1, 2 }, c.ChromaticMaxPixels, p => p == 1 ? "1px" : "até 2px",
+            yield return Kit.Stacked("Deslocamento máximo", U.Segmented(new[] { 1, 2 }, c.ChromaticMaxPixels, p => p == 1 ? "1px" : "até 2px",
                 v => Edit(x => x.Custom.ChromaticMaxPixels = v)));
         yield return Toggle("Granulação de filme (overlay / soft-light)", c.FilmGrain, (x, v) => x.Custom.FilmGrain = v);
         if (c.FilmGrain)
@@ -418,7 +418,7 @@ public sealed class StoryOptimizerView : Page
                 }
                 else
                 {
-                    yield return U.Labeled("Mistura", U.Segmented(StoryLabels.Blends, l.Blend, b => b.Label(), v => Edit(x => { var c = x.CustomLines; c.Blend = v; x.CustomLines = c; })));
+                    yield return Kit.Stacked("Mistura", U.Segmented(StoryLabels.Blends, l.Blend, b => b.Label(), v => Edit(x => { var c = x.CustomLines; c.Blend = v; x.CustomLines = c; })));
                     yield return U.Caption("Hard-light: a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.");
                     yield return U.Caption("Overlay: depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.");
                     yield return U.Caption("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");

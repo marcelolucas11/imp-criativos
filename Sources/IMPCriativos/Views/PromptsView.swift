@@ -154,15 +154,18 @@ struct PromptsEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                Section("Conjunto") {
-                    TextField("Nome", text: $draft.name)
-                    Stepper(value: $draft.defaultVariations, in: 1...10) {
+            ScrollView {
+              VStack(alignment: .leading, spacing: 18) {
+                FormSection("Conjunto") {
+                    LabeledContent("Nome") {
+                        TextField("Nome", text: $draft.name).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 300)
+                    }
+                    StepperRow(value: $draft.defaultVariations, in: 1...10) {
                         Text("Variações padrão por criativo: **\(draft.defaultVariations)**")
                     }
                 }
 
-                Section {
+                FormSection {
                     ForEach(Array(draft.removeItems.indices), id: \.self) { i in
                         HStack {
                             TextField(text: itemBinding(i), prompt: Text("Item a remover")) { EmptyView() }
@@ -182,7 +185,7 @@ struct PromptsEditor: View {
                     Text("Seja específico: \"Nome MinhaBet\", \"@minhabet\", \"site minhabet.bet.br\", \"logo da coroa dourada no topo\". Quanto mais claro, melhor a limpeza. Os avisos 18+ e de jogo responsável seguem a opção em Configurações → Geral (de fábrica, são removidos).")
                 }
 
-                Section {
+                FormSection {
                     ForEach($draft.axes) { $axis in
                         let position = axisPosition(axis.id)
                         VStack(alignment: .leading, spacing: 6) {
@@ -262,7 +265,7 @@ struct PromptsEditor: View {
                          : "Rodízio desligado: todo criativo usa os primeiros eixos da lista, na ordem (v1 = 1º eixo, v2 = 2º…). Os demais eixos da lista não são usados. O app já garante o mesmo jogo ou esporte, o mesmo personagem 3D, o texto exato e nenhuma promessa nova.")
                 }
 
-                Section {
+                FormSection {
                     TextField(text: $draft.extraInstructions, prompt: Text("Ex.: nunca mudar as odds nem o valor do bônus; manter o mascote do jogo"), axis: .vertical) { EmptyView() }
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
@@ -272,8 +275,11 @@ struct PromptsEditor: View {
                 } footer: {
                     Text("Vão junto em todas as etapas dos lotes que usam este conjunto.")
                 }
+              }
+              .padding(20)
+              .frame(maxWidth: 860)
+              .frame(maxWidth: .infinity)
             }
-            .formStyle(.grouped)
 
             Divider()
             HStack {
@@ -298,7 +304,6 @@ struct PromptsEditor: View {
             }
             .padding(12)
         }
-        .scrollContentBackground(.hidden)
         .onAppear { dirtyFlag = dirty }
         .onChange(of: dirty) { _, new in dirtyFlag = new }
         .onChange(of: saveRequest) { _, _ in if dirty { save() } }
