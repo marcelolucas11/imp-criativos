@@ -14,13 +14,15 @@ public abstract record SidebarItem
     public sealed record NewJob : SidebarItem;
     /// <summary>1.0.0-beta.20: módulo "Limpar logo" (só limpeza, sem variações).</summary>
     public sealed record CleanOnly : SidebarItem;
-    /// <summary>1.0.0-beta.21: Otimizador em Lote (Stories 9:16), 100% local, sem IA.</summary>
+    /// <summary>1.0.0-beta.21: Camuflador (Stories 9:16; até a beta.30, "Otimizador em Lote"), 100% local, sem IA.</summary>
     public sealed record StoryOptimizer : SidebarItem;
     public sealed record JobItem(Guid Id) : SidebarItem;
-    public sealed record Clients : SidebarItem;
     public sealed record Logs : SidebarItem;
-    public sealed record Settings : SidebarItem;
+    public sealed record Settings(SettingsTab Tab = SettingsTab.General) : SidebarItem;
 }
+
+/// <summary>1.0.0-beta.31: abas de Configurações.</summary>
+public enum SettingsTab { General, Ai, Performance, Updates, Help }
 
 /// <summary>Ponto central do app: guarda as lojas de dados, o executor de lotes e o atualizador.</summary>
 public sealed class AppModel

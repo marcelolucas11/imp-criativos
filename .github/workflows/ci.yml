@@ -40,7 +40,17 @@ jobs:
         run: |
           mkdir -p /tmp/shots
           APP="build/Build/Products/Debug/IMP Criativos.app/Contents/MacOS/IMP Criativos"
-          IMP_SHOTS=/tmp/shots perl -e 'alarm 240; exec @ARGV' "$APP" 2>&1 | grep -E "TOUR|rror" || true
+          ls -la "$(dirname "$APP")"
+          IMP_SHOTS=/tmp/shots "$APP" > /tmp/tour.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 240); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill -9 $PID 2>/dev/null || true
+          wait $PID || echo "saiu com código $?"
+          tail -60 /tmp/tour.log
+          if [ ! -f /tmp/shots/11-prompts.png ]; then
+            sleep 5
+            for r in ~/Library/Logs/DiagnosticReports/IMP*; do echo "== $r"; head -c 9000 "$r"; done
+          fi
           ls -la /tmp/shots
           for f in /tmp/shots/*.png; do
             n=$(basename "$f" .png)

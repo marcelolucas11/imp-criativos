@@ -59,11 +59,15 @@ public abstract class Page : UserControl
     public void Rerender()
     {
         double offset = 0;
-        if (Content is ScrollViewer sv) offset = sv.VerticalOffset;
+        if (MainScroll(Content) is { } sv) offset = sv.VerticalOffset;
         Content = Render();
-        if (Content is ScrollViewer nsv && offset > 0)
+        if (MainScroll(Content) is { } nsv && offset > 0)
             nsv.Loaded += (_, _) => nsv.ScrollToVerticalOffset(offset);
     }
+
+    /// <summary>A rolagem da tela: o próprio conteúdo ou, quando há barra embaixo, a de dentro do DockPanel.</summary>
+    private static ScrollViewer? MainScroll(object? content) =>
+        content as ScrollViewer ?? (content as DockPanel)?.Children.OfType<ScrollViewer>().FirstOrDefault();
 
     protected abstract UIElement Render();
 

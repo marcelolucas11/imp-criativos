@@ -13,6 +13,8 @@ enum ScreenshotTour {
     }
 
     static func run(in folder: URL) async {
+        setbuf(stdout, nil)
+        print("TOUR início")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let model = AppModel.shared
         AppDelegate.skipQuitConfirmation = true

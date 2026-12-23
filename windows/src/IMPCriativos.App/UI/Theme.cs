@@ -24,6 +24,15 @@ public static class Theme
         text.Setters.Add(new Setter(TextBlock.FontFamilyProperty, U.Font));
         r[typeof(TextBlock)] = text;
 
+        // 1.0.0-beta.31: caixas de marcar viram chaves no vermelho da marca, e os botões ficam mais arredondados
+        var check = new Style(typeof(CheckBox));
+        check.Setters.Add(new Setter(Control.TemplateProperty, Kit.SwitchTemplate));
+        check.Setters.Add(new Setter(Control.ForegroundProperty, Brand.Text));
+        check.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
+        check.Setters.Add(new Setter(FrameworkElement.CursorProperty, System.Windows.Input.Cursors.Hand));
+        r[typeof(CheckBox)] = check;
+        r["ControlCornerRadius"] = new CornerRadius(8);
+
         var window = new Style(typeof(Window));
         window.Setters.Add(new Setter(Control.FontFamilyProperty, U.Font));
         window.Setters.Add(new Setter(Control.BackgroundProperty, Brand.Background));

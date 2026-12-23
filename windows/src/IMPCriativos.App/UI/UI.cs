@@ -14,23 +14,22 @@ public static class Brand
 {
     public static readonly Color RedColor = Color.FromRgb(255, 51, 51);
     public static readonly SolidColorBrush Red = Freeze(new SolidColorBrush(RedColor));
-    /// <summary>Superfície (cinza 0,11) e superfície elevada (cinza 0,15).</summary>
-    public static readonly SolidColorBrush Surface = Freeze(new SolidColorBrush(Gray(0.11)));
-    public static readonly SolidColorBrush SurfaceRaised = Freeze(new SolidColorBrush(Gray(0.15)));
+    /// <summary>Superfície dos quadros e superfície elevada.</summary>
+    public static readonly SolidColorBrush Surface = Freeze(new SolidColorBrush(Color.FromRgb(26, 26, 31)));
+    public static readonly SolidColorBrush SurfaceRaised = Freeze(new SolidColorBrush(Color.FromRgb(38, 38, 45)));
     public static readonly SolidColorBrush Stroke = Freeze(new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)));
     public static readonly SolidColorBrush Warning = Freeze(new SolidColorBrush(Color.FromRgb(255, 184, 51)));
     public static readonly SolidColorBrush Success = Freeze(new SolidColorBrush(Color.FromRgb(77, 217, 128)));
-    /// <summary>Fundo da área de conteúdo (cinza 0,07) e do cabeçalho do lote (0,09).</summary>
-    public static readonly SolidColorBrush Background = Freeze(new SolidColorBrush(Gray(0.07)));
-    public static readonly SolidColorBrush HeaderBackground = Freeze(new SolidColorBrush(Gray(0.09)));
-    public static readonly SolidColorBrush Sidebar = Freeze(new SolidColorBrush(Gray(0.095)));
+    /// <summary>Fundo da área de conteúdo, e do cabeçalho do lote, das colunas de lista e da barra de ação.</summary>
+    public static readonly SolidColorBrush Background = Freeze(new SolidColorBrush(Color.FromRgb(14, 14, 17)));
+    public static readonly SolidColorBrush HeaderBackground = Freeze(new SolidColorBrush(Color.FromRgb(20, 20, 24)));
+    public static readonly SolidColorBrush Sidebar = Freeze(new SolidColorBrush(Color.FromRgb(20, 20, 24)));
     public static readonly SolidColorBrush Text = Freeze(new SolidColorBrush(Color.FromRgb(240, 240, 240)));
     public static readonly SolidColorBrush Secondary = Freeze(new SolidColorBrush(Color.FromRgb(160, 160, 165)));
     public static readonly SolidColorBrush Tertiary = Freeze(new SolidColorBrush(Color.FromRgb(105, 105, 110)));
     public static readonly SolidColorBrush Black35 = Freeze(new SolidColorBrush(Color.FromArgb(89, 0, 0, 0)));
-    public static readonly SolidColorBrush Field = Freeze(new SolidColorBrush(Gray(0.13)));
+    public static readonly SolidColorBrush Field = Freeze(new SolidColorBrush(Color.FromRgb(33, 33, 39)));
 
-    private static Color Gray(double v) { var b = (byte)Math.Round(v * 255); return Color.FromRgb(b, b, b); }
     private static SolidColorBrush Freeze(SolidColorBrush b) { b.Freeze(); return b; }
 }
 
@@ -56,7 +55,7 @@ public static class U
 
     public static TextBlock Caption(string text, Brush? color = null) => T(text, 11.5, color: color ?? Brand.Secondary);
 
-    public static TextBlock Title(string text) => T(text, 26, weight: FontWeights.Bold);
+    public static TextBlock Title(string text) => T(text, 28, weight: FontWeights.Bold);
 
     public static StackPanel Header(string title, string? subtitle = null)
     {
@@ -108,7 +107,7 @@ public static class U
         Background = Brand.Surface,
         BorderBrush = Brand.Stroke,
         BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(12),
+        CornerRadius = new CornerRadius(16),
         Padding = new Thickness(padding),
         Child = content,
     };
@@ -119,15 +118,27 @@ public static class U
         return new Border
         {
             Margin = new Thickness(0, 4, 0, 4),
-            Child = V(8, T(title, 13, bold: true, color: Brand.Secondary), Card(s, 14)),
+            Child = V(8, T(title, 14, bold: true), Card(s, 16)),
         };
     }
 
-    public static Button Btn(string text, Action onClick, bool primary = false, string? tooltip = null, bool enabled = true)
+    public static Button Btn(string text, Action onClick, bool primary = false, string? tooltip = null, bool enabled = true,
+        string? icon = null)
     {
+        if (icon == null) (icon, text) = Ico.Split(text);
+        object content = text;
+        if (icon != null)
+        {
+            // o texto e o ícone herdam a cor do botão (inclusive desligado)
+            var i = new TextBlock { Text = icon, FontFamily = Kit.IconFont, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, text.Length > 0 ? 8 : 0, 0) };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(i);
+            row.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            content = row;
+        }
         var b = new Button
         {
-            Content = text,
+            Content = content,
             Padding = new Thickness(14, 6, 14, 6),
             MinHeight = 30,
             IsEnabled = enabled,
@@ -140,6 +151,7 @@ public static class U
             b.BorderBrush = Brand.Red;
             b.FontWeight = FontWeights.SemiBold;
         }
+        if (icon != null) System.Windows.Automation.AutomationProperties.SetName(b, text.Length > 0 ? text : tooltip ?? "");
         if (tooltip != null) b.ToolTip = tooltip;
         b.Click += (_, _) => onClick();
         return b;
@@ -202,9 +214,10 @@ public static class U
     }
 
     /// <summary>Botões lado a lado com um selecionado (equivalente do Picker segmentado).</summary>
-    public static StackPanel Segmented<TItem>(IEnumerable<TItem> items, TItem selected, Func<TItem, string> label, Action<TItem> onChange)
+    public static Border Segmented<TItem>(IEnumerable<TItem> items, TItem selected, Func<TItem, string> label, Action<TItem> onChange)
     {
-        var s = new StackPanel { Orientation = Orientation.Horizontal };
+        // quebra para a linha de baixo quando não cabe (antes, os últimos botões sumiam em telas estreitas)
+        var s = new WrapPanel();
         foreach (var i in items)
         {
             var on = Equals(i, selected);
@@ -213,15 +226,22 @@ public static class U
                 Content = label(i),
                 IsChecked = on,
                 Padding = new Thickness(12, 5, 12, 5),
-                Margin = new Thickness(0, 0, 2, 0),
+                Margin = new Thickness(1),
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = Brand.Secondary,
                 Cursor = Cursors.Hand,
             };
-            if (on) { b.Background = Brand.Red; b.Foreground = Brushes.White; }
+            if (on) { b.Background = Brand.Red; b.Foreground = Brushes.White; b.FontWeight = FontWeights.SemiBold; }
             var item = i;
             b.Click += (_, _) => onChange(item);
             s.Children.Add(b);
         }
-        return s;
+        return new Border
+        {
+            Background = Brand.Field, BorderBrush = Brand.Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(2), Child = s,
+        };
     }
 
     public static Slider Slider(double min, double max, double value, Action<double> onChange, double step = 1)
@@ -264,7 +284,8 @@ public static class U
         var tb = T(text, size, color: color);
         tb.MaxWidth = 900;
         var d = new DockPanel { LastChildFill = true };
-        var i = new TextBlock { Text = icon, Foreground = color, FontSize = size, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Top };
+        var i = new TextBlock { Text = Ico.From(icon) ?? icon, Foreground = color, FontSize = size, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Top };
+        if (Ico.From(icon) != null) { i.FontFamily = Kit.IconFont; i.Margin = new Thickness(0, 2, 7, 0); }
         DockPanel.SetDock(i, Dock.Left);
         d.Children.Add(i);
         d.Children.Add(tb);
@@ -293,6 +314,22 @@ public static class U
             Child = s,
             VerticalAlignment = VerticalAlignment.Center,
         };
+    }
+
+    /// <summary>Botãozinho de tirar, no canto de uma miniatura.</summary>
+    public static Button CloseBadge(Action onClick, string tooltip)
+    {
+        var x = new Button
+        {
+            Content = new TextBlock { Text = Ico.Close, FontFamily = Kit.IconFont, FontSize = 8 },
+            Width = 20, Height = 20, MinHeight = 0, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(4),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Background = new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)), Foreground = Brushes.White, BorderThickness = new Thickness(0),
+            ToolTip = tooltip, Cursor = Cursors.Hand,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(x, tooltip);
+        x.Click += (_, e) => { e.Handled = true; onClick(); };
+        return x;
     }
 
     public static ProgressBar Progress(double value, double width = double.NaN) => new()
@@ -328,7 +365,7 @@ public static class U
         catch { return null; }
     }
 
-    /// <summary>Pixels RGBX (1080×1920) do Otimizador → imagem da tela.</summary>
+    /// <summary>Pixels RGBX (1080×1920) do Camuflador → imagem da tela.</summary>
     public static BitmapSource FromRgbx(byte[] rgbx, int width, int height)
     {
         var bgra = new byte[rgbx.Length];
