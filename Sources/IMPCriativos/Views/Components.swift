@@ -33,7 +33,8 @@ struct PageHeader: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.system(size: 28, weight: .bold))
             if let subtitle {
-                Text(subtitle).font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                // sem fixedSize: fora de uma rolagem (Histórico), ele faria a altura mínima da janela disparar
+                Text(subtitle).font(.system(size: 14)).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
