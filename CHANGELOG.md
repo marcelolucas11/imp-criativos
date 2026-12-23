@@ -1,5 +1,23 @@
 # Histórico de versões
 
+## [1.0.0-beta.32] — 2026-12-23
+
+**Editor de vídeo**
+
+Mac e Windows. Aba nova em Criar, no Início, na barra de menus (ou bandeja) e em ⇧⌘E (Ctrl+Shift+E). Funciona como o Camuflador: arraste os vídeos, ajuste, confira a prévia e processe o lote. Roda no computador, sem IA e sem custo.
+
+- **Até 50 vídeos de uma vez:** MP4, MOV, M4V, WebM, MKV e AVI, soltos ou numa pasta. As opções valem para todos.
+- **Capa no primeiro frame:** até 10 imagens, com 1 quadro, 0,5 s, 1 s ou 2 s. Com mais de uma, cada vídeo sai em uma versão por capa, ou uma capa por vídeo, na ordem. Também salva a capa em JPG, para usar como miniatura.
+- **Vídeo no final:** um vídeo ou uma imagem depois de cada criativo, com corte seco, dissolver ou passagem pelo preto.
+- **Limpar hash e metadados** (ligado de fábrica): sai sem data, GPS, aparelho, programa usado nem capítulos, com um hash novo.
+- **Só limpar:** faz a limpeza sem recodificar. Leva um instante e não perde qualidade.
+- **Formato:** 9:16, 4:5, 1:1, 16:9 ou o original, com Preencher, Fundo desfocado ou Cor sólida.
+- **Corte e ritmo:** tirar do início e do fim, velocidade de 0,5× a 2× sem mudar o tom da voz e duração máxima (15, 30, 60 ou 90 s).
+- **Imagem, logo e som:** brilho, contraste, saturação e nitidez; logo ou selo por cima; trilha no lugar do som ou por baixo dele; volume nivelado em −14 LUFS.
+- **Prévia:** antes e depois da capa, do vídeo e do final, área segura da Meta por cima e **Assistir prévia**, que toca o resultado dentro do app.
+- **Saída:** MP4 (H.264 e AAC) em três qualidades, progresso por vídeo, Cancelar sem deixar arquivo pela metade e Baixar Tudo (.ZIP).
+- **FFmpeg:** vai junto do app como programa separado (licença GPL, ver `docs/TERCEIROS.md`).
+
 ## [1.0.0-beta.31] — 2026-12-23
 
 **Interface nova, Camuflador, Prompts de variação e tutorial**

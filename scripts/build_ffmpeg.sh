@@ -44,12 +44,23 @@ mkdir -p "$PREFIX"
 
 fetch() { # url sha256 arquivo
   echo "Baixando $1"
-  curl -fsSL --retry 5 --retry-delay 3 -o "$3" "$1"
-  echo "$2  $3" | sha -c -
+  curl -fsSL --retry 5 --retry-delay 3 -o "$3" "$1" && echo "$2  $3" | sha -c -
 }
-fetch "$X264_URL" "$X264_SHA256" "$WORK/x264.tar.gz"
+# O site da VideoLAN às vezes devolve uma página no lugar do arquivo. Nesse caso, o mesmo commit vem do espelho no GitHub:
+# o número do commit já é a conferência do conteúdo.
+X264_DIR="$WORK/x264-${X264_COMMIT}"
+if fetch "$X264_URL" "$X264_SHA256" "$WORK/x264.tar.gz"; then
+  tar xzf "$WORK/x264.tar.gz" -C "$WORK"
+else
+  echo "Usando o espelho da x264 no GitHub"
+  rm -rf "$X264_DIR"
+  git init -q "$X264_DIR"
+  git -C "$X264_DIR" fetch -q --depth 1 https://github.com/mirror/x264.git "$X264_COMMIT"
+  git -C "$X264_DIR" checkout -q --detach FETCH_HEAD
+  [ "$(git -C "$X264_DIR" rev-parse HEAD)" = "$X264_COMMIT" ] || { echo "Commit inesperado no espelho da x264"; exit 1; }
+  rm -rf "$X264_DIR/.git"
+fi
 fetch "$FFMPEG_URL" "$FFMPEG_SHA256" "$WORK/ffmpeg.tar.gz"
-tar xzf "$WORK/x264.tar.gz" -C "$WORK"
 tar xzf "$WORK/ffmpeg.tar.gz" -C "$WORK"
 
 X264_OPTS=()
@@ -77,7 +88,7 @@ case "$TARGET" in
 esac
 
 echo "== x264"
-cd "$WORK/x264-${X264_COMMIT}"
+cd "$X264_DIR"
 ./configure --prefix="$PREFIX" --enable-static --disable-cli --disable-opencl --bit-depth=8 \
   --extra-cflags="$CFLAGS_EXTRA" --extra-ldflags="$LDFLAGS_EXTRA" "${X264_OPTS[@]}" > "$WORK/x264.log" 2>&1 || { tail -60 "$WORK/x264.log"; exit 1; }
 make -j "$JOBS" >> "$WORK/x264.log" 2>&1 || { tail -60 "$WORK/x264.log"; exit 1; }
