@@ -79,6 +79,52 @@ final class VideoTests: XCTestCase {
         XCTAssertEqual([VideoNames.unique("a", &used), VideoNames.unique("a", &used), VideoNames.unique("a", &used)], ["a", "a_2", "a_3"])
     }
 
+    // MARK: 1.0.0-beta.33, textos, versões e relatório
+
+    private func layer(_ slot: VideoTextSlot, _ change: (inout VideoTextLayer) -> Void) -> VideoTextLayer {
+        var l = VideoTextLayer.standard(slot)
+        l.enabled = true
+        change(&l)
+        return l
+    }
+
+    func testVersionsCombineCoversTextsAndMusic() {
+        var o = options { $0.coverEnabled = true; $0.coverFiles = ["a.png", "b.png"]; $0.title = layer(.title) { $0.texts = ["Um", "", "Dois"] } }
+        XCTAssertEqual(o.versions, 4)
+        XCTAssertEqual(o.versionList.map { VideoNames.tail(o, $0) }, ["_capa1_titulo1", "_capa1_titulo2", "_capa2_titulo1", "_capa2_titulo2"])
+        XCTAssertEqual(o.versionsText, "4 versões (2 capas × 2 títulos)")
+        XCTAssertEqual(o.text(o.versionList[3], .title), "Dois")
+        o.mode = .clean
+        XCTAssertEqual(o.versions, 1)
+        XCTAssertNil(o.text(o.versionList[0], .title))
+    }
+
+    func testTooManyVersionsBlockTheBatch() {
+        let five = ["1", "2", "3", "4", "5"]
+        var o = options { $0.title = layer(.title) { $0.texts = five }; $0.call = layer(.call) { $0.texts = five }; $0.cta = layer(.cta) { $0.texts = ["1", "2"] } }
+        XCTAssertNil(o.missing)
+        o.sound = .mix
+        o.musicFiles = ["a.mp3", "b.mp3"]
+        XCTAssertTrue(o.missing?.contains("100 versões") ?? false, o.missing ?? "nil")
+    }
+
+    func testTextsFitTheScreenInEveryFont() throws {
+        for font in VideoFont.allCases {
+            for (w, h) in [(1080, 1920), (1920, 1080), (1080, 1080), (480, 852)] {
+                for text in ["GANHE 100 GIROS GRÁTIS", "Ação só hoje: promoção\ncom bônus de R$ 50 no primeiro depósito", "É!", "Só hoje 🎰🔥"] {
+                    let l = layer(.title) { $0.font = font; $0.angle = 8; $0.spacing = 10; $0.gradient = true }
+                    let frame = VideoSources.Size(w: w, h: h)
+                    let b = try XCTUnwrap(VideoText.draw(text, l, frame: frame, safe: true))
+                    let what = "\(font) \(w)×\(h) \(text): \(b.width)×\(b.height)"
+                    XCTAssertTrue(b.width <= w && Double(b.height) <= VideoText.area(frame, safe: true).height, what)
+                    XCTAssertEqual([b.width % 2, b.height % 2], [0, 0], what)
+                    XCTAssertTrue(Double(b.width) > Double(w) * 0.03 && b.height > 20, what)
+                }
+            }
+        }
+        XCTAssertNil(try VideoText.draw("  \n ", VideoTextLayer(), frame: .init(w: 1080, h: 1920), safe: true))
+    }
+
     // MARK: vídeos de verdade
 
     private func path(_ name: String) -> String { dir.appendingPathComponent(name).path }
@@ -116,7 +162,8 @@ final class VideoTests: XCTestCase {
     }
 
     @discardableResult
-    private func render(_ o: VideoOptions, main: String, cover: String? = nil, end: String? = nil, music: String? = nil, to name: String) async throws -> VideoPlan.Timeline {
+    private func render(_ o: VideoOptions, main: String, cover: String? = nil, end: String? = nil, music: String? = nil, texts: [VideoTextPicture] = [],
+                        to name: String) async throws -> VideoPlan.Timeline {
         var s = VideoSources()
         s.main = main
         s.info = try await VideoTools.probe(main)
@@ -125,6 +172,7 @@ final class VideoTests: XCTestCase {
         s.end = end
         if let end { s.endInfo = try await VideoTools.probe(end) }
         s.music = music
+        s.texts = texts
         try await VideoTools.run("ffmpeg", VideoPlan.render(o, s, to: path(name)))
         return try VideoPlan.plan(o, s)
     }
@@ -173,7 +221,7 @@ final class VideoTests: XCTestCase {
         try await render(VideoOptions(), main: silent, to: "a.mp4")
         try await render(VideoOptions(), main: silent, end: loud, to: "b.mp4")
         try await render(options { $0.sound = .mute }, main: loud, end: loud, to: "c.mp4")
-        try await render(options { $0.sound = .mix; $0.levelSound = true; $0.speed = 0.5 }, main: loud, music: loud, to: "d.mp4")
+        try await render(options { $0.sound = .mix; $0.musicFiles = [loud]; $0.levelSound = true; $0.speed = 0.5 }, main: loud, music: loud, to: "d.mp4")
         var sound: [Bool] = []
         for name in ["a.mp4", "b.mp4", "c.mp4", "d.mp4"] { sound.append(try await VideoTools.probe(path(name)).hasAudio) }
         XCTAssertEqual(sound, [false, true, false, true])
@@ -201,6 +249,61 @@ final class VideoTests: XCTestCase {
         }
         try await VideoTools.run("ffmpeg", VideoPlan.coverImage(VideoOptions(), s, to: path("capa.jpg")))
         XCTAssertEqual(ImageTools.pixelSize(of: URL(fileURLWithPath: path("capa.jpg"))), CGSize(width: 1080, height: 1920))
+    }
+
+    /// Cor de um ponto em cada quadro.
+    private func point(_ name: String, _ x: Int, _ y: Int) async throws -> [String] {
+        let raw = [UInt8](try await VideoTools.run("ffmpeg", ["-v", "error", "-i", path(name), "-map", "0:v", "-vf", "crop=16:16:\(x):\(y),scale=1:1:in_color_matrix=bt709,format=rgb24",
+                                                               "-c:v", "rawvideo", "-f", "image2pipe", "pipe:1"]))
+        return stride(from: 0, to: raw.count - 2, by: 3).map { i in
+            let (r, g, b) = (raw[i], raw[i + 1], raw[i + 2])
+            return r > 170 && g < 90 && b < 90 ? "vermelho" : g > 90 && r < 90 && b < 90 ? "verde" : b > 170 && r < 90 && g < 90 ? "azul" : "\(r),\(g),\(b)"
+        }
+    }
+
+    func testTextShowsOnlyInItsTimeAndPlace() async throws {
+        try needsFFmpeg()
+        let main = try await video("m.mp4", "green", "360x640", 4, sound: false)
+        for fade in [false, true] {
+            let l = layer(.call) { $0.texts = ["x"]; $0.start = 1; $0.seconds = 1.5; $0.fade = fade; $0.position = 50 }
+            let shown = VideoTextPicture(path: try picture("t.png", 1, 0, 0, w: 300, h: 200), size: .init(w: 300, h: 200), layer: l, slot: .call)
+            try await render(VideoOptions(), main: main, texts: [shown], to: "o.mp4")
+            let middle = try await point("o.mp4", 540, 750)
+            XCTAssertEqual(middle.count, 120)
+            guard middle.count == 120 else { return }
+            XCTAssertEqual([middle[15], middle[50], middle[80], middle[119]], ["verde", "vermelho", "verde", "verde"], "suave: \(fade)")
+            let below = try await point("o.mp4", 540, 1200)
+            XCTAssertEqual(Set(below), ["verde"])
+        }
+    }
+
+    func testZoomAndMirrorChangeTheMainVideo() async throws {
+        try needsFFmpeg()
+        try await VideoTools.run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=360x640:r=30:d=0.5", "-f", "lavfi", "-i", "color=blue:s=180x640:r=30:d=0.5",
+                                            "-filter_complex", "[0:v][1:v]overlay=180:0", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path("m.mp4")])
+        try await render(VideoOptions(), main: path("m.mp4"), to: "a.mp4")
+        try await render(options { $0.mirror = true; $0.zoom = 130 }, main: path("m.mp4"), to: "b.mp4")
+        for (name, expected) in [("a.mp4", ["vermelho", "azul"]), ("b.mp4", ["azul", "vermelho"])] {
+            let left = try await point(name, 200, 900), right = try await point(name, 860, 900)
+            XCTAssertEqual([left[5], right[5]], expected, name)
+        }
+    }
+
+    func testReportReadsHashesAndLeftovers() async throws {
+        try Data("abc".utf8).write(to: URL(fileURLWithPath: path("abc.txt")))
+        XCTAssertEqual(try VideoReport.hashes(path("abc.txt")),
+                       VideoHashes(sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", md5: "900150983cd24fb0d6963f7d28e17f72"))
+        try needsFFmpeg()
+        let main = try await video("m.mp4", "green", "360x640", 1, sound: true)
+        try await render(VideoOptions(), main: main, to: "limpo.mp4")
+        try await VideoTools.run("ffmpeg", VideoPlan.clean(try await VideoTools.probe(main), input: main, to: path("so.mp4")))
+        try await render(options { $0.cleanMetadata = false }, main: main, to: "mantido.mp4")
+        let original = try await VideoReport.check(main), kept = try await VideoReport.check(path("mantido.mp4"))
+        XCTAssertTrue(original.contains("title") && kept.contains("title"), "\(original) \(kept)")
+        for name in ["limpo.mp4", "so.mp4"] {
+            let left = try await VideoReport.check(path(name))
+            XCTAssertEqual(left, [], name)
+        }
     }
 
     func testCancelledOrBrokenVideoLeavesNothingBehind() async throws {

@@ -20,6 +20,8 @@ struct VideoSources {
     var endInfo: VideoInfo?
     var endSize = Size()
     var logo: String?
+    /// Textos desta versão, já desenhados.
+    var texts: [VideoTextPicture] = []
     var music: String?
 }
 
@@ -176,38 +178,47 @@ enum VideoPlan {
     }
 
     /// Encaixa uma entrada (vídeo ou imagem) no quadro, do jeito escolhido em Enquadramento.
-    private static func fit(_ input: String, _ output: String, _ source: Size, _ info: VideoInfo?, _ o: VideoOptions, _ w: Int, _ h: Int) -> String {
+    /// `before`: filtros aplicados antes (zoom e espelho do vídeo principal), que não mudam a proporção.
+    private static func fit(_ input: String, _ output: String, _ source: Size, _ info: VideoInfo?, _ o: VideoOptions, _ w: Int, _ h: Int,
+                            before: String = "") -> String {
         let sw = Double(max(source.w, 1)), sh = Double(max(source.h, 1))
         let dw = Double(w), dh = Double(h)
         let c = color(info)
         let done = ",setsar=1,format=yuv420p[\(output)]"
         // mesma proporção (até 1% de diferença): só redimensiona
         if abs(sw / sh / (dw / dh) - 1) < 0.01 {
-            return "[\(input)]scale=\(w):\(h):flags=lanczos\(c)\(done)"
+            return "[\(input)]\(before)scale=\(w):\(h):flags=lanczos\(c)\(done)"
         }
         if o.fit == .cover {
             let k = max(dw / sw, dh / sh)
-            return "[\(input)]scale=\(evenUp(sw * k)):\(evenUp(sh * k)):flags=lanczos\(c),crop=\(w):\(h)\(done)"
+            return "[\(input)]\(before)scale=\(evenUp(sw * k)):\(evenUp(sh * k)):flags=lanczos\(c),crop=\(w):\(h)\(done)"
         }
         let m = min(dw / sw, dh / sh)
         let fw = min(w, even(sw * m)), fh = min(h, even(sh * m))
         if o.fit == .solid {
-            return "[\(input)]scale=\(fw):\(fh):flags=lanczos\(c),format=yuv420p,pad=\(w):\(h):(ow-iw)/2:(oh-ih)/2:color=\(hex(o.backColor))\(done)"
+            return "[\(input)]\(before)scale=\(fw):\(fh):flags=lanczos\(c),format=yuv420p,pad=\(w):\(h):(ow-iw)/2:(oh-ih)/2:color=\(hex(o.backColor))\(done)"
         }
         // o fundo é feito num quarto do tamanho: fica igual e é bem mais rápido
         let bw = even(dw / 4), bh = even(dh / 4)
         let z = max(Double(bw) / Double(fw), Double(bh) / Double(fh))
-        let front = "[\(input)]scale=\(fw):\(fh):flags=lanczos\(c),format=yuv420p,split=2[\(output)f][\(output)b];"
+        let front = "[\(input)]\(before)scale=\(fw):\(fh):flags=lanczos\(c),format=yuv420p,split=2[\(output)f][\(output)b];"
         let back = "[\(output)b]scale=\(evenUp(Double(fw) * z)):\(evenUp(Double(fh) * z)),crop=\(bw):\(bh),gblur=sigma=\(n(Double(bw) * 0.04)),"
             + "scale=\(w):\(h):flags=bicubic,eq=brightness=-0.060[\(output)g];"
         return front + back + "[\(output)g][\(output)f]overlay=(W-w)/2:(H-h)/2\(done)"
     }
 
-    /// Brilho, contraste, saturação e nitidez (valores fixos, iguais em todos os vídeos).
+    /// Zoom pelo centro e espelho do vídeo principal.
+    private static func turn(_ o: VideoOptions) -> String {
+        let z = n(o.zoom / 100)
+        return (o.zoom > 100 ? "crop=iw/\(z):ih/\(z)," : "") + (o.mirror ? "hflip," : "")
+    }
+
+    /// Brilho, contraste, saturação, tons médios e nitidez (valores fixos, iguais em todos os vídeos).
     private static func adjust(_ o: VideoOptions) -> String {
         var parts: [String] = []
-        if o.brightness != 0 || o.contrast != 0 || o.saturation != 0 {
-            parts.append("eq=brightness=\(n(o.brightness / 200)):contrast=\(n(1 + o.contrast / 100)):saturation=\(n(1 + o.saturation / 100))")
+        if o.brightness != 0 || o.contrast != 0 || o.saturation != 0 || o.gamma != 0 {
+            parts.append("eq=brightness=\(n(o.brightness / 200)):contrast=\(n(1 + o.contrast / 100)):saturation=\(n(1 + o.saturation / 100))"
+                + (o.gamma != 0 ? ":gamma=\(n(1 + o.gamma / 100))" : ""))
         }
         if o.sharpen { parts.append("unsharp=5:5:0.600:5:5:0.000") }
         return parts.joined(separator: ",")
@@ -236,9 +247,34 @@ enum VideoPlan {
         return shape + "[\(video)][\(output)l]overlay=\(x):\(y)[\(output)]"
     }
 
-    /// Trecho principal enquadrado, com ajustes e logo: `input` → [`output`].
-    private static func mainPicture(_ input: String, _ output: String, _ o: VideoOptions, _ s: VideoSources, _ w: Int, _ h: Int, logoInput: Int) -> String {
-        var g = fit(input, output + "a", Size(w: s.info.width, h: s.info.height), s.info, o, w, h)
+    /// Quando um texto fica na tela, em segundos do trecho principal. Nil se ele só entraria depois do fim.
+    static func span(_ l: VideoTextLayer, _ duration: Double) -> (from: Double, to: Double)? {
+        if l.start >= duration { return nil }
+        return (l.start, l.seconds > 0 ? min(l.start + l.seconds, duration) : duration)
+    }
+
+    /// Um texto por cima do vídeo. `clock` é nil no quadro solto da prévia, que já sabe que o texto está na tela.
+    private static func text(_ video: String, _ input: Int, _ output: String, _ p: VideoTextPicture, _ o: VideoOptions, _ w: Int, _ h: Int, _ full: Size,
+                             clock: Timeline?) -> String {
+        let k = Double(w) / Double(max(full.w, 1))
+        let room = VideoText.area(Size(w: w, h: h), safe: o.textSafe)
+        var shape = "[\(input):v]format=rgba,scale=\(even(Double(p.size.w) * k)):\(even(Double(p.size.h) * k)):flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva420p"
+        var enable = ""
+        if let clock, let s = span(p.layer, clock.seconds(clock.mainFrames)) {
+            let ends = p.layer.seconds > 0 && s.to < clock.seconds(clock.mainFrames)
+            if p.layer.fade {
+                shape += ",loop=loop=-1:size=1:start=0,fps=\(clock.rate),trim=end_frame=\(clock.mainFrames),fade=t=in:st=\(t(s.from)):d=0.300:alpha=1"
+                if ends { shape += ",fade=t=out:st=\(t(max(s.from, s.to - 0.3))):d=0.300:alpha=1" }
+            }
+            if s.from > 0 || ends { enable = ":enable='gte(t,\(t(s.from)))" + (ends ? "*lt(t,\(t(s.to)))'" : "'") }
+        }
+        return shape + "[\(output)t];[\(video)][\(output)t]overlay=(W-w)/2:\(n(room.top))+(\(n(room.height))-h)*\(n(p.layer.position / 100))\(enable)[\(output)]"
+    }
+
+    /// Trecho principal enquadrado, com ajustes, logo e textos: `input` → [`output`].
+    private static func mainPicture(_ input: String, _ output: String, _ o: VideoOptions, _ s: VideoSources, _ w: Int, _ h: Int, logoInput: Int,
+                                    texts: [(input: Int, picture: VideoTextPicture)], clock: Timeline?) -> String {
+        var g = fit(input, output + "a", Size(w: s.info.width, h: s.info.height), s.info, o, w, h, before: turn(o))
         var last = output + "a"
         let a = adjust(o)
         if !a.isEmpty {
@@ -248,6 +284,12 @@ enum VideoPlan {
         if s.logo != nil {
             g += ";" + logo(last, "\(logoInput):v", output + "d", o, w, h)
             last = output + "d"
+        }
+        let full = size(o, s.info)
+        for (i, item) in texts.enumerated() {
+            let next = "\(output)x\(i)"
+            g += ";" + text(last, item.input, next, item.picture, o, w, h, full, clock: clock)
+            last = next
         }
         return g + ";[\(last)]null[\(output)]"
     }
@@ -270,13 +312,14 @@ enum VideoPlan {
         let coverIn = s.cover.map { add(["-framerate", t.rate, "-i", $0]) }
         let endIn = s.end.map { s.endInfo != nil ? add(["-i", $0]) : add(["-framerate", t.rate, "-i", $0]) }
         let logoIn = s.logo.map { add(["-i", $0]) } ?? -1
+        let texts = s.texts.filter { span($0.layer, t.seconds(t.mainFrames)) != nil }.map { (input: add(["-i", $0.path]), picture: $0) }
         let musicIn: Int? = o.usesMusic ? s.music.map { add(["-stream_loop", "-1", "-i", $0]) } : nil
 
         var g: [String] = []
         // imagem
         let speed = o.speed != 1 ? "setpts=PTS/\(n(o.speed))," : ""
         g.append("[\(mainIn):\(s.info.videoIndex)]\(speed)fps=\(t.rate):start_time=0[m0]")
-        g.append(mainPicture("m0", "m1", o, s, w, h, logoInput: logoIn))
+        g.append(mainPicture("m0", "m1", o, s, w, h, logoInput: logoIn, texts: texts, clock: t))
         g.append("[m1]tpad=stop=-1:stop_mode=clone,trim=end_frame=\(t.mainFrames)[mv]")
         var body = "mv"
         if let coverIn {
@@ -443,7 +486,14 @@ enum VideoPlan {
             let at = max(0, min(o.trimStart + time * o.speed, s.info.duration - 0.1))
             a += ["-ss", t(at), "-i", s.main]
             if let logo = s.logo { a += ["-i", logo] }
-            g = mainPicture("0:\(s.info.videoIndex)", "p", o, s, w, h, logoInput: 1)
+            let length = max(0.1, (s.info.duration - o.trimStart - o.trimEnd) / o.speed)
+            var texts: [(input: Int, picture: VideoTextPicture)] = []
+            for p in s.texts {
+                guard let on = span(p.layer, length), time >= on.from, time < on.to || on.to >= length else { continue }
+                a += ["-i", p.path]
+                texts.append((input: (s.logo == nil ? 1 : 2) + texts.count, picture: p))
+            }
+            g = mainPicture("0:\(s.info.videoIndex)", "p", o, s, w, h, logoInput: 1, texts: texts, clock: nil)
         }
         a += ["-filter_complex", g + ";[p]scale=in_color_matrix=bt709:in_range=tv,format=rgb24[v]", "-map", "[v]"]
         return a + pngOut
@@ -490,6 +540,7 @@ enum VideoPlan {
         var parts = ["\(t.w)×\(t.h)", clock(t.duration), "\(round(t.fps)) fps"]
         if t.coverFrames > 0 { parts.append("capa de \(o.coverTime.label)") }
         if t.endFrames > 0 { parts.append("final de \(clock(t.seconds(t.endFrames)))") }
+        if !s.texts.isEmpty { parts.append(s.texts.count == 1 ? "1 texto" : "\(s.texts.count) textos") }
         if o.speed != 1 {
             var v = String(n(o.speed).dropLast())
             while v.hasSuffix("0") { v.removeLast() }
@@ -510,15 +561,30 @@ enum VideoPlan {
         if k > 1.6 { notes.append("Resolução baixa (\(s.info.width)×\(s.info.height)): a imagem vai ser ampliada e pode ficar borrada.") }
         if s.info.isHDR { notes.append("Vídeo em HDR: as cores passam para SDR, o padrão dos anúncios.") }
         if t.shortened { notes.append("Passa do limite de \(o.limit.label): o vídeo principal fica com \(clock(t.seconds(t.mainFrames))).") }
+        for p in s.texts where span(p.layer, t.seconds(t.mainFrames)) == nil {
+            notes.append("O texto de \(p.slot.label) não aparece: ele entra em \(clock(p.layer.start)) e o vídeo principal tem \(clock(t.seconds(t.mainFrames))).")
+        }
         if !s.info.hasAudio, o.sound == .keep { notes.append("O original não tem som.") }
         return notes
     }
 }
 
 enum VideoNames {
+    /// O que diferencia uma versão das outras: `_capa2_titulo1_trilha3`. Só entra o que tem mais de uma opção.
+    static func tail(_ o: VideoOptions, _ v: VideoVersion) -> String {
+        var tail = coverTail(o, v)
+        for slot in VideoTextSlot.allCases where o.written(slot).count > 1 { tail += "_\(slot.tag)\(v[slot] + 1)" }
+        if o.musics.count > 1 { tail += "_trilha\(v.music + 1)" }
+        return tail
+    }
+
+    /// Só a parte da capa, para o JPG dela.
+    static func coverTail(_ o: VideoOptions, _ v: VideoVersion) -> String {
+        o.coverUse == .all && o.covers.count > 1 ? "_capa\(v.cover + 1)" : ""
+    }
+
     /// Nome de um arquivo, sem extensão: `video_001`, `video_001_capa2` ou o nome original.
-    static func base(index: Int, total: Int, options o: VideoOptions, original: String, cover: Int?) -> String {
-        let tail = cover.map { "_capa\($0)" } ?? ""
+    static func base(index: Int, total: Int, options o: VideoOptions, original: String, tail: String = "") -> String {
         if o.naming == .original { return StoryNames.cleanPrefix(original, fallback: "video") + tail }
         let width = max(3, String(max(total, 1)).count)
         var number = String(max(index, 0))

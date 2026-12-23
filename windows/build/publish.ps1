@@ -22,6 +22,7 @@ if (-not (Test-Path (Join-Path $publish 'turbojpeg.dll'))) { throw 'turbojpeg.dl
 foreach ($f in 'ffmpeg.exe', 'ffprobe.exe', 'FFMPEG-LICENCA.txt') {
   if (-not (Test-Path (Join-Path $publish $f))) { throw "$f não foi copiado para a publicação (falta windows/vendor/ffmpeg/win-x64, feito por scripts/build_ffmpeg.sh win-x64)" }
 }
+if (-not (Test-Path (Join-Path $publish 'FONTES-LICENCA.txt'))) { throw 'FONTES-LICENCA.txt não foi copiado para a publicação' }
 Get-ChildItem $publish | Format-Table Name, Length
 
 if ($NoInstaller) { exit 0 }

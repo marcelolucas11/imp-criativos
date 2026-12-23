@@ -63,7 +63,7 @@ do {
     small.width = 426; small.height = 240; small.fps = 12.5; small.duration = 7.77; small.videoCodec = "vp9"; small.audioIndex = 1; small.audioCodec = "opus"
     var full = VideoOptions()
     full.coverEnabled = true; full.coverFiles = ["/c1.png", "/c2.png"]; full.endEnabled = true; full.endFile = "/f.mp4"
-    full.logoEnabled = true; full.logoFile = "/l.png"; full.sound = .mix; full.musicFile = "/t.mp3"; full.levelSound = true
+    full.logoEnabled = true; full.logoFile = "/l.png"; full.sound = .mix; full.musicFiles = ["/t.mp3"]; full.levelSound = true
     full.brightness = 7; full.contrast = -12; full.saturation = 5; full.sharpen = true; full.trimStart = 0.7; full.trimEnd = 1.3; full.speed = 1.15
     for (name, info) in [("vertical", vertical), ("largo", wide), ("pequeno", small)] {
         var s = VideoSources()
@@ -111,12 +111,80 @@ do {
         return x
     }
     put("video.nomes", lines([
-        VideoNames.base(index: 7, total: 20, options: named { $0.prefix = " Promoção de Verão! " }, original: "x", cover: nil),
-        VideoNames.base(index: 7, total: 2000, options: named { $0.prefix = "" }, original: "x", cover: 3),
-        VideoNames.base(index: 1, total: 1, options: named { $0.naming = .original }, original: "Vídeo (final) 02", cover: 2),
-        VideoNames.base(index: 1, total: 1, options: named { $0.naming = .original }, original: "日本", cover: nil),
+        VideoNames.base(index: 7, total: 20, options: named { $0.prefix = " Promoção de Verão! " }, original: "x"),
+        VideoNames.base(index: 7, total: 2000, options: named { $0.prefix = "" }, original: "x", tail: "_capa3"),
+        VideoNames.base(index: 1, total: 1, options: named { $0.naming = .original }, original: "Vídeo (final) 02", tail: "_capa2"),
+        VideoNames.base(index: 1, total: 1, options: named { $0.naming = .original }, original: "日本"),
     ]))
-    var texts = [VideoLabels.coverHint, VideoLabels.coverImageHint, VideoLabels.endHint, VideoLabels.logoHint, VideoLabels.logoSafeHint, VideoLabels.limitHint,
+    // 1.0.0-beta.33: textos na tela, versões, zoom, espelho, tons médios, presets e relatório
+    func layer(_ slot: VideoTextSlot, _ change: (inout VideoTextLayer) -> Void) -> VideoTextLayer {
+        var l = VideoTextLayer.standard(slot)
+        l.enabled = true
+        change(&l)
+        return l
+    }
+    let title = layer(.title) { $0.texts = ["GANHE", " ", "JOGUE\nJÁ"] }
+    let call = layer(.call) { $0.texts = ["Só hoje"]; $0.start = 1.5; $0.seconds = 2; $0.fade = true; $0.position = 37 }
+    let cta = layer(.cta) { $0.texts = ["Entrar"]; $0.start = 5; $0.fade = true }
+    let late = layer(.cta) { $0.texts = ["Entrar"]; $0.start = 29 }
+    for (name, info) in [("vertical", vertical), ("largo", wide), ("pequeno", small)] {
+        for format in VideoFormat.allCases {
+            var x = VideoOptions()
+            x.format = format; x.fit = format == .square ? .cover : .blurFit; x.textSafe = format != .feed
+            x.zoom = 118; x.mirror = format != .wide; x.gamma = format == .story ? 0 : -9; x.speed = 1.3
+            x.title = title; x.call = call; x.cta = cta
+            var s = VideoSources()
+            s.main = "/m.mp4"; s.info = info; s.logo = format == .wide ? "/l.png" : nil
+            s.texts = [VideoTextPicture(path: "/t1.png", size: .init(w: 901, h: 233), layer: title, slot: .title),
+                       VideoTextPicture(path: "/t2.png", size: .init(w: 500, h: 80), layer: call, slot: .call),
+                       VideoTextPicture(path: "/t3.png", size: .init(w: 333, h: 90), layer: format == .square ? late : cta, slot: .cta)]
+            put("video.textos.\(name).\(format.rawValue)", lines(try VideoPlan.render(x, s, to: "/o.mp4", preview: format == .feed)) + "\n--\n"
+                + lines(VideoPlan.resultFrame(.main, x, s, time: 1.6)) + "\n--\n" + lines(VideoPlan.resultFrame(.main, x, s, time: 4)) + "\n--\n"
+                + (try VideoPlan.describe(x, s)) + "\n" + lines(try VideoPlan.notes(x, s)))
+        }
+    }
+    var many = VideoOptions()
+    many.coverEnabled = true; many.coverFiles = ["/a.png", "/b.png"]; many.title = title; many.call = call; many.cta = layer(.cta) { $0.texts = ["A", "B"] }
+    many.sound = .mix; many.musicFiles = ["/1.mp3", "/2.mp3", "/3.mp3"]
+    put("video.versoes", many.versionsText + "\n" + lines(many.versionList.map { v in
+        [VideoNames.tail(many, v), VideoNames.coverTail(many, v), many.versionLabel(v), many.cover(v, index: 3) ?? "", many.text(v, .title) ?? "", many.text(v, .cta) ?? "", many.music(v) ?? ""].joined(separator: "|")
+    }))
+    var paired = many
+    paired.coverUse = .paired; paired.sound = .keep; paired.title.enabled = false
+    put("video.versoes.ordem", paired.versionsText + "\n" + lines(paired.versionList.map { VideoNames.tail(paired, $0) + "|" + (paired.cover($0, index: 3) ?? "") }))
+    let sentence = "Uma frase comprida para quebrar em várias linhas\n\ne umapalavramuitocompridaquenaocabe"
+    for font in VideoFont.allCases {
+        for (w, h) in [(1080, 1920), (1920, 1080), (600, 480)] {
+            var l = VideoTextLayer()
+            l.font = font; l.size = 14; l.box = font == .fun; l.stroke = 8; l.angle = font == .hand ? 12 : -4
+            let m = VideoText.layout(sentence, l, .init(w: w, h: h), safe: font != .tall) { Double($0.count) * $1 * 0.5 }
+            put("video.quebra.\(font.rawValue).\(w)", lines(m.lines) + "\n" + [m.size, m.width, m.height, m.padX, m.padY].map(VideoPlan.n).joined(separator: " "))
+        }
+    }
+    let probe = #"{"format":{"tags":{"major_brand":"isom","creation_time":"2026-01-01","COMMENT":"x","encoder":"Lavf"}},"streams":[{"codec_type":"video","tags":{"language":"por","handler_name":"VideoHandler","vendor_id":"[0][0][0][0]"}},{"codec_type":"audio","tags":{"language":"und","handler_name":"Core Media Audio"}},{"codec_type":"data"}],"chapters":[{"id":1}]}"#
+    var good = VideoReportRow()
+    good.source = "a;b \"c\".mov"; good.output = "video_001.mp4"; good.before = VideoHashes(sha256: "aa", md5: "bb"); good.after = VideoHashes(sha256: "cc", md5: "dd")
+    var kept = good
+    kept.cleaned = false
+    var bad = good
+    bad.leftovers = VideoReport.leftovers(Data(probe.utf8))
+    var broken = good
+    broken.problem = "sumiu"
+    put("video.relatorio", lines([lines(bad.leftovers), lines(VideoReport.leftovers(Data("x".utf8))), VideoReport.csv([good, kept, bad, broken]), VideoReport.summary([]), VideoReport.summary([good]),
+                                  VideoReport.summary([good, good]), VideoReport.summary([kept, kept]), VideoReport.summary([good, bad, broken])]))
+    var stored = full
+    let gone = VideoPresets.forgetMissing(&stored) { $0 == "/c2.png" || $0 == "/l.png" }
+    let one = VideoPresets.save([], "  Cliente A ", full)
+    let two = VideoPresets.save(VideoPresets.save(one, "B", full), "cliente a", many)
+    let crowd = (0..<30).map { VideoPreset(name: "p\($0)", options: VideoOptions()) }
+    put("video.presets", lines([gone.joined(separator: ","), stored.coverFiles.joined(separator: ","), stored.endFile ?? "-", stored.logoFile ?? "-", stored.musicFiles.joined(separator: ","),
+                                two.map(\.name).joined(separator: ","), VideoPresets.remove(two, "CLIENTE A").map(\.name).joined(separator: ","),
+                                VideoPresets.problem([], "  ") ?? "", VideoPresets.problem(crowd, "novo") ?? "", VideoPresets.problem(crowd, "P3") ?? "pode"]))
+    let old = try JSONDecoder().decode(VideoOptions.self, from: Data(#"{"sound":"mix","musicFile":"/velha.mp3","title":{"enabled":true,"texts":["Oi"],"font":"hand"}}"#.utf8))
+    put("video.leitura", lines([old.musics.joined(separator: ","), old.written(.title).joined(separator: ","), old.title.font.rawValue, VideoPlan.n(old.title.size), "\(old.textSafe)", VideoPlan.n(old.zoom)]))
+
+    var texts = [VideoLabels.textHint, VideoLabels.textSafeHint, VideoLabels.textTimeHint, VideoLabels.mirrorHint, VideoLabels.zoomHint, VideoLabels.musicHint, VideoLabels.presetHint,
+                 VideoLabels.reportHint, VideoLabels.coverHint, VideoLabels.coverImageHint, VideoLabels.endHint, VideoLabels.logoHint, VideoLabels.logoSafeHint, VideoLabels.limitHint,
                  VideoLabels.levelHint, VideoLabels.cleanOnHint, VideoLabels.cleanOffHint, VideoLabels.safeAreaHint]
     texts += VideoMode.allCases.flatMap { [$0.label, $0.hint] }
     texts += VideoFormat.allCases.flatMap { [$0.label, $0.hint] }
@@ -130,6 +198,8 @@ do {
     texts += VideoQuality.allCases.flatMap { [$0.label, $0.hint] }
     texts += VideoRate.allCases.map(\.label)
     texts += VideoNaming.allCases.map(\.label)
+    texts += VideoFont.allCases.flatMap { [$0.label, $0.file, VideoPlan.n($0.cap), VideoPlan.n($0.pitch)] }
+    texts += VideoTextSlot.allCases.flatMap { [$0.label, $0.hint, $0.tag] }
     put("video.textos", lines(texts))
     func failure(_ change: (inout VideoOptions, inout VideoSources) -> Void) -> String {
         var x = VideoOptions()
@@ -152,7 +222,9 @@ do {
     ]
     problems += ["No space left on device", "x: Permission denied", "moov atom not found", "no decoder found for: av1", "No such file or directory", "a\nfalha estranha\n"].map(VideoTools.explain)
     put("video.erros", lines(problems))
-    put("video.falta", lines([named { $0.coverEnabled = true }, named { $0.endEnabled = true }, named { $0.logoEnabled = true }, named { $0.sound = .replace }].map { $0.missing ?? "" }))
+    put("video.falta", lines([named { $0.coverEnabled = true }, named { $0.endEnabled = true }, named { $0.logoEnabled = true }, named { $0.sound = .replace },
+                               named { $0.call.enabled = true },
+                               named { x in x.coverEnabled = true; x.coverFiles = (0..<9).map { "/\($0).png" }; x.title = layer(.title) { $0.texts = ["1", "2", "3", "4", "5", "6"] }; x.cta = layer(.cta) { $0.texts = ["1", "2"] } }].map { $0.missing ?? "" }))
 } catch {
     fatalError("paridade do Editor de vídeo: \(error)")
 }

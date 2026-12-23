@@ -89,6 +89,7 @@ enum ScreenshotTour {
             failures += 1
         }
         let batch = VideoBatch.shared
+        VideoEditorView.stylesOpenAtStart = [.title]
         model.selection = .videoEditor
         await shot(window, "12-editor-de-video-vazio", folder)
         guard VideoTools.available else { return fail("ffmpeg não está junto do app") }
@@ -115,15 +116,29 @@ enum ScreenshotTour {
             o.logoEnabled = true
             o.logoFile = images[1].path
             o.logoSize = 15
+            o.title.enabled = true
+            o.title.texts = ["Ganhe giros grátis 🎰", "Só hoje: bônus em dobro"]
+            o.title.gradient = true
+            o.call.enabled = true
+            o.call.texts = ["Cadastro em 1 minuto"]
+            o.call.font = .hand
+            o.cta.enabled = true
+            o.cta.texts = ["Jogue agora"]
+            o.cta.start = 0.5
+            o.cta.fade = true
             batch.options = o
+            batch.savePreset("Cliente de exemplo")
+            if batch.presets.count != 1 { fail("preset não foi salvo") }
         } catch {
             return fail(error.localizedDescription)
         }
         for _ in 0..<80 where batch.previewAfter == nil && batch.previewError == nil { await pause(0.25) }
         if batch.previewAfter == nil { fail("prévia: \(batch.previewError ?? "não ficou pronta")") }
         await shot(window, "13-editor-de-video", folder)
-        scroll(window, to: 0.42)
-        await shot(window, "14-editor-de-video-meio", folder)
+        for (i, part) in [0.16, 0.32, 0.48, 0.64, 0.8].enumerated() {
+            scroll(window, to: part)
+            await shot(window, "14-editor-de-video-meio\(i + 1)", folder)
+        }
         scrollToEnd(window)
         await shot(window, "15-editor-de-video-fim", folder)
 
@@ -141,7 +156,13 @@ enum ScreenshotTour {
         scroll(window, to: 0)
         await shot(window, "17-editor-de-video-pronto", folder)
         print("TOUR vídeo: \(batch.notice ?? "")")
-        if batch.writtenOutputs != 4 { fail("gravou \(batch.writtenOutputs) de 4 arquivos") }
+        if batch.writtenOutputs != 8 { fail("gravou \(batch.writtenOutputs) de 8 arquivos") }
+        if batch.report.count != 8 || !batch.report.allSatisfy(\.fine) { fail("relatório: \(batch.report.map { "\($0.output): \($0.metadata)" })") }
+        let sheet = NSWindow(contentViewController: NSHostingController(rootView: VideoReportSheet().preferredColorScheme(.dark).tint(Brand.red)))
+        sheet.makeKeyAndOrderFront(nil)
+        await shot(sheet, "18-relatorio-do-lote", folder)
+        sheet.close()
+        window.makeKeyAndOrderFront(nil)
         let made = (try? FileManager.default.contentsOfDirectory(at: batch.lastRunFolder ?? folder, includingPropertiesForKeys: nil)) ?? []
         for url in made where url.pathExtension == "mp4" {
             let info = try? await VideoTools.probe(url.path)
@@ -149,6 +170,12 @@ enum ScreenshotTour {
             if info?.width != 1080 || info?.height != 1920 { fail("\(url.lastPathComponent) com o tamanho errado") }
         }
         if made.filter({ $0.pathExtension == "jpg" }).count != 4 { fail("faltaram as capas em JPG") }
+        if !made.contains(where: { $0.lastPathComponent == VideoReport.fileName }) { fail("faltou a planilha do relatório") }
+        // um quadro do resultado, para conferir o desenho dos textos
+        if let first = made.first(where: { $0.lastPathComponent == "video_001_capa1_titulo1.mp4" }) {
+            _ = try? await VideoTools.run("ffmpeg", ["-v", "error", "-y", "-ss", "2", "-i", first.path, "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1",
+                                                     folder.appendingPathComponent("19-quadro-do-video.png").path])
+        }
     }
 
     /// Uma tela que exige mais altura que a janela empurra o menu e o conteúdo para fora da vista.

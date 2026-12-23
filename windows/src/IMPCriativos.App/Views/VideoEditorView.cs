@@ -13,7 +13,7 @@ using IMPCriativos.Core.Video;
 namespace IMPCriativos.App.Views;
 
 /// <summary>1.0.0-beta.32: aba "Editor de vídeo". Mesma estrutura do Camuflador: vídeos em cima, opções à esquerda, prévia à direita, barra embaixo.</summary>
-public sealed class VideoEditorView : Page
+public sealed partial class VideoEditorView : Page
 {
     private static VideoBatch B => VideoBatch.Shared;
     private readonly ContentControl _files = new();
@@ -61,7 +61,7 @@ public sealed class VideoEditorView : Page
     /// <summary>O que muda o desenho dos controles (os sliders não entram, para não perder o arrasto).</summary>
     private static string Structure(VideoOptions o) => string.Join("|", o.Mode, o.Format, o.Fit, o.CoverEnabled, string.Join(";", o.CoverFiles), o.CoverTime,
         o.CoverUse, o.CoverImage, o.EndEnabled, o.EndFile, o.EndSeconds, o.Join, o.Limit, o.Sharpen, o.LogoEnabled, o.LogoFile, o.LogoPlace, o.LogoSafe,
-        o.Sound, o.MusicFile, o.LevelSound, o.CleanMetadata, o.Quality, o.Rate, o.Naming, B.OutputFolder);
+        o.Sound, string.Join(";", o.MusicFiles), o.LevelSound, o.Mirror, o.TextSafe, TextStructure(o), string.Join(";", B.Presets.Select(p => p.Name)), o.CleanMetadata, o.Quality, o.Rate, o.Naming, B.OutputFolder);
 
     private void Edit(Action<VideoOptions> change, bool rebuild = true)
     {
@@ -76,7 +76,7 @@ public sealed class VideoEditorView : Page
         U.Detach(_files, _notice, _run, _previewTop, _moment, _previewBottom);
         var root = new StackPanel();
         U.Add(root, U.Header("Editor de vídeo",
-            $"Até {VideoBatch.MaxItems} vídeos por vez: capa no primeiro frame, vídeo no final, formato, corte, logo, som e limpeza de metadados. Roda no computador, sem internet, sem IA e sem custo."), 0);
+            $"Até {VideoBatch.MaxItems} vídeos por vez: capa no primeiro frame, textos na tela, vídeo no final, formato, corte, logo, som e limpeza de metadados. Roda no computador, sem internet, sem IA e sem custo."), 0);
         U.Add(root, _files, 18);
         U.Add(root, _notice, 10);
         var grid = new Grid();
@@ -240,8 +240,10 @@ public sealed class VideoEditorView : Page
             U.Caption(o.Mode.Hint())), 0);
         if (o.Mode == VideoMode.Edit)
         {
+            U.Add(s, PresetSection(), 14);
             U.Add(s, FormatSection(o), 14);
             U.Add(s, CoverSection(o), 14);
+            U.Add(s, TextSection(o), 14);
             U.Add(s, EndSection(o), 14);
             U.Add(s, U.Section("Corte e ritmo",
                 SliderRow("Tirar do início", o.TrimStart, VideoOptions.TrimRange, 0.1, "{0:0.0} s", (x, v) => x.TrimStart = v),
@@ -253,7 +255,11 @@ public sealed class VideoEditorView : Page
                 SliderRow("Brilho", o.Brightness, VideoOptions.AdjustRange, 1, "{0:+0;−0;0}%", (x, v) => x.Brightness = v),
                 SliderRow("Contraste", o.Contrast, VideoOptions.AdjustRange, 1, "{0:+0;−0;0}%", (x, v) => x.Contrast = v),
                 SliderRow("Saturação", o.Saturation, VideoOptions.AdjustRange, 1, "{0:+0;−0;0}%", (x, v) => x.Saturation = v),
-                Toggle("Mais nitidez", o.Sharpen, (x, v) => x.Sharpen = v)), 14);
+                SliderRow("Tons médios", o.Gamma, VideoOptions.AdjustRange, 1, "{0:+0;−0;0}%", (x, v) => x.Gamma = v),
+                Toggle("Mais nitidez", o.Sharpen, (x, v) => x.Sharpen = v),
+                SliderRow("Zoom", o.Zoom, VideoOptions.ZoomRange, 1, "{0:0}%", (x, v) => x.Zoom = v),
+                U.Caption(VideoLabels.ZoomHint),
+                Toggle("Espelhar", o.Mirror, (x, v) => x.Mirror = v, VideoLabels.MirrorHint, o.Mirror ? Brand.Warning : null)), 14);
             U.Add(s, LogoSection(o), 14);
             U.Add(s, SoundSection(o), 14);
         }
@@ -273,21 +279,7 @@ public sealed class VideoEditorView : Page
         };
         if (o.Fit == VideoFit.Solid)
         {
-            var c = o.BackColor;
-            var swatch = new Border
-            {
-                Width = 40, Height = 22, CornerRadius = new CornerRadius(4), BorderBrush = Brand.Stroke, BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.FromRgb((byte)Math.Round(c.R * 255), (byte)Math.Round(c.G * 255), (byte)Math.Round(c.B * 255))),
-            };
-            var pick = U.Btn("Escolher cor…", () =>
-            {
-                using var dlg = new System.Windows.Forms.ColorDialog { FullOpen = true, Color = System.Drawing.Color.FromArgb((int)Math.Round(c.R * 255), (int)Math.Round(c.G * 255), (int)Math.Round(c.B * 255)) };
-                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-                var k = dlg.Color;
-                Edit(x => x.BackColor = new RGBColor(k.R / 255.0, k.G / 255.0, k.B / 255.0), rebuild: false);
-                Rerender();
-            });
-            rows.Add(U.Labeled("Cor de fundo", U.H(8, swatch, pick), 120));
+            rows.Add(ColorRow("Cor de fundo", o.BackColor, (x, c) => x.BackColor = c));
         }
         return U.Section("Formato e enquadramento", rows.ToArray());
     }
@@ -395,15 +387,23 @@ public sealed class VideoEditorView : Page
         {
             void Take(IEnumerable<string> paths)
             {
-                if (paths.FirstOrDefault(p => VideoOptions.MusicExtensions.Contains(Paths.Ext(p))) is string f) Edit(x => x.MusicFile = f);
+                var add = paths.Where(p => VideoOptions.MusicExtensions.Contains(Paths.Ext(p))).ToList();
+                if (add.Count > 0) Edit(x => x.MusicFiles = x.MusicFiles.Concat(add).Distinct().Take(VideoOptions.MaxMusics).ToList());
             }
-            void PickMusic()
+            string? AskMusic() => Pickers.OpenFile("Escolher a trilha", "Áudio|*.mp3;*.m4a;*.wav;*.aac;*.flac;*.ogg;*.mp4;*.mov|Todos os arquivos|*.*");
+            void PickMusic() { if (AskMusic() is string f) Take(new[] { f }); }
+            foreach (var file in o.MusicFiles)
             {
-                if (Pickers.OpenFile("Escolher a trilha", "Áudio|*.mp3;*.m4a;*.wav;*.aac;*.flac;*.ogg;*.mp4;*.mov|Todos os arquivos|*.*") is string f) Take(new[] { f });
+                var old = file;
+                rows.Add(FileRow(old, Ico.Music, () =>
+                {
+                    if (AskMusic() is string f && VideoOptions.MusicExtensions.Contains(Paths.Ext(f))) Edit(x => x.MusicFiles = x.MusicFiles.Select(m => m == old ? f : m).Distinct().ToList());
+                }, () => Edit(x => x.MusicFiles = x.MusicFiles.Where(m => m != old).ToList())));
             }
-            rows.Add(DropZone(o.MusicFile == null
-                ? Kit.DropPrompt("Arraste a trilha para cá", "ou clique para escolher · MP3, M4A, WAV, AAC, FLAC e OGG", PickMusic, 110)
-                : FileRow(o.MusicFile, Ico.Music, PickMusic, () => Edit(x => x.MusicFile = null)), Take));
+            if (o.MusicFiles.Count < VideoOptions.MaxMusics)
+                rows.Add(DropZone(Kit.DropPrompt(o.MusicFiles.Count == 0 ? "Arraste a trilha para cá" : "Mais uma trilha para testar",
+                    "ou clique para escolher · MP3, M4A, WAV, AAC, FLAC e OGG", PickMusic, 110), Take));
+            rows.Add(U.Caption(VideoLabels.MusicHint));
             rows.Add(SliderRow("Volume da trilha", o.MusicVolume, VideoOptions.MusicRange, 1, "{0:0}%", (x, v) => x.MusicVolume = v));
         }
         if (o.Sound != VideoSound.Mute) rows.Add(Toggle("Nivelar o volume", o.LevelSound, (x, v) => x.LevelSound = v, VideoLabels.LevelHint));
@@ -420,12 +420,11 @@ public sealed class VideoEditorView : Page
             rows.Add(Kit.Stacked("Qualidade", U.Segmented(VideoLabels.All<VideoQuality>(), o.Quality, q => q.Label(), v => Edit(x => x.Quality = v))));
             rows.Add(U.Caption(o.Quality.Hint()));
             rows.Add(Kit.Stacked("Quadros por segundo", U.Segmented(VideoLabels.All<VideoRate>(), o.Rate, r => r.Label(), v => Edit(x => x.Rate = v))));
-            if (o.Versions > 1) rows.Add(U.Caption($"Cada vídeo sai em {o.Versions} versões, uma por capa. Total: {B.Items.Count * o.Versions} arquivos."));
         }
         rows.Add(U.Labeled("Nomes", U.Combo(VideoLabels.All<VideoNaming>(), o.Naming, n => n.Label(), v => Edit(x => x.Naming = v), 200), 90));
         var example = U.Caption("");
         void UpdateExample() => example.Text = "Exemplo: " + VideoNames.Base(1, Math.Max(B.Items.Count, 1), B.Options,
-            System.IO.Path.GetFileNameWithoutExtension(B.Items.FirstOrDefault()?.Path ?? "criativo"), B.Options.Versions > 1 ? 1 : null) + ".mp4";
+            System.IO.Path.GetFileNameWithoutExtension(B.Items.FirstOrDefault()?.Path ?? "criativo"), VideoNames.Tail(B.Options, new VideoVersion())) + ".mp4";
         example.FontFamily = new FontFamily("Cascadia Mono, Consolas");
         if (o.Naming == VideoNaming.Sequential)
         {
@@ -516,11 +515,14 @@ public sealed class VideoEditorView : Page
                 _timeLabel.Text = VideoPlan.Clock(_time.Value);
                 _settingTime = false;
             }
-            if (B.PreviewMoment == VideoMoment.Cover && o.Covers.Count > 1 && o.CoverUse == VideoCoverUse.All)
+            if (o.Versions > 1 && o.Versions <= VideoOptions.MaxVersions)
+            {
+                var shown = Math.Clamp(B.PreviewVersion, 1, o.Versions);
                 U.Add(bottom, U.H(8,
-                    U.Btn("−", () => B.PreviewCover = Math.Max(1, B.PreviewCover - 1), enabled: B.PreviewCover > 1, tooltip: "Capa anterior"),
-                    U.Btn("+", () => B.PreviewCover = Math.Min(o.Covers.Count, B.PreviewCover + 1), enabled: B.PreviewCover < o.Covers.Count, tooltip: "Próxima capa"),
-                    U.Caption($"Capa {B.PreviewCover} de {o.Covers.Count}")), 8);
+                    U.Btn("−", () => B.PreviewVersion = Math.Max(1, shown - 1), enabled: shown > 1, tooltip: "Versão anterior"),
+                    U.Btn("+", () => B.PreviewVersion = Math.Min(o.Versions, shown + 1), enabled: shown < o.Versions, tooltip: "Próxima versão")), 8);
+                U.Add(bottom, U.Caption($"Versão {shown} de {o.Versions}: {o.VersionLabel(o.VersionList[shown - 1])}"), 4);
+            }
             if (safe)
             {
                 U.Add(bottom, U.Toggle("Mostrar área segura da Meta", _safeArea, v => { _safeArea = v; FillPreview(); }), 8);
@@ -597,6 +599,7 @@ public sealed class VideoEditorView : Page
         U.Add(left, U.T(StatusTitle(), 15, bold: true), 0);
         if (B.Running) U.Add(left, U.Caption("Dá para trocar de aba enquanto roda."), 3);
         else if (B.Items.Count > 0 && B.Blocker is string why) U.Add(left, U.Caption(why, Brand.Warning), 3);
+        else if (B.Items.Count > 0 && B.Options is { Versions: > 1 } o) U.Add(left, U.Caption($"Cada vídeo sai em {o.VersionsText}. Total: {B.Items.Count * o.Versions} arquivos."), 3);
         if (B.FailedCount > 0) U.Add(left, U.Caption($"{B.FailedCount} com erro — passe o mouse na miniatura para ver o motivo", Brand.Red), 3);
         if (B.LastRunFolder is string lf && !B.Running && B.WrittenOutputs > 0) U.Add(left, U.Caption(lf), 3);
         var right = new List<UIElement>();
@@ -609,6 +612,7 @@ public sealed class VideoEditorView : Page
             if (B.LastRunFolder is string folder && B.WrittenOutputs > 0)
             {
                 right.Add(U.Btn("📁 Abrir pasta", () => Shell.Open(folder)));
+                if (B.Report.Count > 0) right.Add(U.Btn("Relatório", () => VideoReportWindow.Open(Window.GetWindow(this)), icon: Ico.List));
                 right.Add(U.Btn(B.Zipping ? "Compactando…" : "🗜 Baixar Tudo (.ZIP)", async () =>
                 {
                     var name = System.IO.Path.GetFileName(folder.TrimEnd('\\', '/')) + ".zip";

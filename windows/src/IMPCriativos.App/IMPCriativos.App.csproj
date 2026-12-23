@@ -38,6 +38,13 @@
       <!-- fica ao lado do .exe (não vai para dentro do arquivo único) -->
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
+    <!-- 1.0.0-beta.33: licença das fontes dos textos (as fontes vão dentro de IMPCriativos.Core) -->
+    <Content Include="..\..\..\Resources\Fonts\FONTES-LICENCA.txt">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
     <!-- 1.0.0-beta.32: FFmpeg do Editor de vídeo (programas separados, com a licença ao lado) -->
     <Content Include="..\..\vendor\ffmpeg\win-x64\ffmpeg.exe;..\..\vendor\ffmpeg\win-x64\ffprobe.exe;..\..\vendor\ffmpeg\win-x64\FFMPEG-LICENCA.txt" Condition="Exists('..\..\vendor\ffmpeg\win-x64\ffmpeg.exe')">
       <Link>%(Filename)%(Extension)</Link>

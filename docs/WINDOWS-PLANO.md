@@ -66,6 +66,8 @@ windows/
 | `Pipeline/StoryMetadata.swift` | `Core/Story/StoryMetadata.cs` | beta.29: cópia dos metadados do original, byte a byte (igual nos dois lados) |
 | `Pipeline/StoryBatch.swift` | `Core/Story/StoryBatch.cs` | ZIP com `System.IO.Compression` |
 | `Pipeline/VideoOptions.swift`, `VideoPlan.swift` | `Core/Video/VideoOptions.cs`, `VideoPlan.cs` | beta.32: Editor de vídeo; argumentos do FFmpeg idênticos (paridade) |
+| `Pipeline/VideoText.swift`, `VideoPresets.swift`, `VideoReport.swift` | `Core/Video/VideoText.cs`, `VideoPresets.cs`, `VideoReport.cs` | beta.33: contas, regras e planilha idênticas (paridade); letras em CoreText → SkiaSharp, com as mesmas fontes |
+| `Views/VideoTextSection.swift`, `VideoReportSheet.swift` | `App/Views/VideoTextSection.cs`, `VideoReportWindow.cs` | beta.33: textos, presets e relatório |
 | `Pipeline/VideoTools.swift`, `VideoBatch.swift` | `Core/Video/VideoTools.cs`, `VideoBatch.cs` | `ffmpeg.exe` e `ffprobe.exe` ao lado do app |
 | `Views/VideoEditorView.swift`, `VideoPreviewSheet.swift` | `App/Views/VideoEditorView.cs`, `VideoPreviewWindow.cs` | player: AVKit → `MediaElement` (com botão para abrir no player do Windows) |
 | `Updater/Updater.swift` | `Core/Updater/Updater.cs` (namespace `Updates`) | instalador `.exe` + `.exe.sha256`, ignora `mac` e `windows` |
@@ -154,6 +156,7 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 - [x] Prompts de variação, antes Clientes (O que remover, eixos, Rodízio, Catálogo, Meus eixos, importar/exportar)
 - [x] Camuflador
 - [x] beta.32: Editor de vídeo (lote, capa, final, limpeza, prévia, Assistir prévia) nos dois lados, com os mesmos testes
+- [x] beta.33: textos na tela, versões em lote, presets, relatório, zoom, espelhar e tons médios nos dois lados
 - [x] Inspecionar Antes / Depois
 - [x] Histórico
 - [x] Configurações (chaves, modelos, avisos, velocidade, segundo plano, iniciar com o Windows, atualizações)

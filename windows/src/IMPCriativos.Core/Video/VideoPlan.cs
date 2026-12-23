@@ -21,6 +21,8 @@ public sealed record VideoSources
     public VideoInfo? EndInfo { get; init; }
     public (int W, int H) EndSize { get; init; }
     public string? Logo { get; init; }
+    /// <summary>Textos desta versão, já desenhados.</summary>
+    public List<VideoTextPicture> Texts { get; init; } = new();
     public string? Music { get; init; }
 }
 
@@ -180,37 +182,46 @@ public static class VideoPlan
     }
 
     /// <summary>Encaixa uma entrada (vídeo ou imagem) no quadro, do jeito escolhido em Enquadramento.</summary>
-    private static string Fit(string input, string output, (int W, int H) source, VideoInfo? info, VideoOptions o, int w, int h)
+    /// <remarks><paramref name="before"/>: filtros aplicados antes (zoom e espelho do vídeo principal), que não mudam a proporção.</remarks>
+    private static string Fit(string input, string output, (int W, int H) source, VideoInfo? info, VideoOptions o, int w, int h, string before = "")
     {
         double sw = Math.Max(source.W, 1), sh = Math.Max(source.H, 1);
         var color = Color(info);
         var done = $",setsar=1,format=yuv420p[{output}]";
         // mesma proporção (até 1% de diferença): só redimensiona
         if (Math.Abs(sw / sh / ((double)w / h) - 1) < 0.01)
-            return $"[{input}]scale={w}:{h}:flags=lanczos{color}{done}";
+            return $"[{input}]{before}scale={w}:{h}:flags=lanczos{color}{done}";
         if (o.Fit == VideoFit.Cover)
         {
             var k = Math.Max(w / sw, h / sh);
-            return $"[{input}]scale={EvenUp(sw * k)}:{EvenUp(sh * k)}:flags=lanczos{color},crop={w}:{h}{done}";
+            return $"[{input}]{before}scale={EvenUp(sw * k)}:{EvenUp(sh * k)}:flags=lanczos{color},crop={w}:{h}{done}";
         }
         var m = Math.Min(w / sw, h / sh);
         int fw = Math.Min(w, Even(sw * m)), fh = Math.Min(h, Even(sh * m));
         if (o.Fit == VideoFit.Solid)
-            return $"[{input}]scale={fw}:{fh}:flags=lanczos{color},format=yuv420p,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={Hex(o.BackColor)}{done}";
+            return $"[{input}]{before}scale={fw}:{fh}:flags=lanczos{color},format=yuv420p,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={Hex(o.BackColor)}{done}";
         // o fundo é feito num quarto do tamanho: fica igual e é bem mais rápido
         int bw = Even(w / 4.0), bh = Even(h / 4.0);
         var z = Math.Max(bw / (double)fw, bh / (double)fh);
-        return $"[{input}]scale={fw}:{fh}:flags=lanczos{color},format=yuv420p,split=2[{output}f][{output}b];" +
+        return $"[{input}]{before}scale={fw}:{fh}:flags=lanczos{color},format=yuv420p,split=2[{output}f][{output}b];" +
                $"[{output}b]scale={EvenUp(fw * z)}:{EvenUp(fh * z)},crop={bw}:{bh},gblur=sigma={N(bw * 0.04)},scale={w}:{h}:flags=bicubic,eq=brightness=-0.060[{output}g];" +
                $"[{output}g][{output}f]overlay=(W-w)/2:(H-h)/2{done}";
     }
 
-    /// <summary>Brilho, contraste, saturação e nitidez (valores fixos, iguais em todos os vídeos).</summary>
+    /// <summary>Zoom pelo centro e espelho do vídeo principal.</summary>
+    private static string Turn(VideoOptions o)
+    {
+        var z = N(o.Zoom / 100);
+        return (o.Zoom > 100 ? $"crop=iw/{z}:ih/{z}," : "") + (o.Mirror ? "hflip," : "");
+    }
+
+    /// <summary>Brilho, contraste, saturação, tons médios e nitidez (valores fixos, iguais em todos os vídeos).</summary>
     private static string Adjust(VideoOptions o)
     {
         var parts = new List<string>();
-        if (o.Brightness != 0 || o.Contrast != 0 || o.Saturation != 0)
-            parts.Add($"eq=brightness={N(o.Brightness / 200)}:contrast={N(1 + o.Contrast / 100)}:saturation={N(1 + o.Saturation / 100)}");
+        if (o.Brightness != 0 || o.Contrast != 0 || o.Saturation != 0 || o.Gamma != 0)
+            parts.Add($"eq=brightness={N(o.Brightness / 200)}:contrast={N(1 + o.Contrast / 100)}:saturation={N(1 + o.Saturation / 100)}"
+                + (o.Gamma != 0 ? $":gamma={N(1 + o.Gamma / 100)}" : ""));
         if (o.Sharpen) parts.Add("unsharp=5:5:0.600:5:5:0.000");
         return string.Join(",", parts);
     }
@@ -238,10 +249,39 @@ public static class VideoPlan
                $"[{video}][{output}l]overlay={x}:{y}[{output}]";
     }
 
-    /// <summary>Trecho principal enquadrado, com ajustes e logo: <paramref name="input"/> → [<paramref name="output"/>].</summary>
-    private static string MainPicture(string input, string output, VideoOptions o, VideoSources s, int w, int h, int logoInput)
+    /// <summary>Quando um texto fica na tela, em segundos do trecho principal. Null se ele só entraria depois do fim.</summary>
+    public static (double From, double To)? Span(VideoTextLayer l, double duration)
     {
-        var g = Fit(input, output + "a", (s.Info.Width, s.Info.Height), s.Info, o, w, h);
+        if (l.Start >= duration) return null;
+        return (l.Start, l.Seconds > 0 ? Math.Min(l.Start + l.Seconds, duration) : duration);
+    }
+
+    /// <summary>Um texto por cima do vídeo. <paramref name="clock"/> é null no quadro solto da prévia, que já sabe que o texto está na tela.</summary>
+    private static string Text(string video, int input, string output, VideoTextPicture p, VideoOptions o, int w, int h, (int W, int H) full, Timeline? clock)
+    {
+        var k = w / (double)Math.Max(full.W, 1);
+        var room = VideoText.Area((w, h), o.TextSafe);
+        var shape = $"[{input}:v]format=rgba,scale={Even(p.Size.W * k)}:{Even(p.Size.H * k)}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva420p";
+        var enable = "";
+        if (clock != null && Span(p.Layer, clock.Seconds(clock.MainFrames)) is { } span)
+        {
+            var (from, to) = span;
+            var ends = p.Layer.Seconds > 0 && to < clock.Seconds(clock.MainFrames);
+            if (p.Layer.Fade)
+            {
+                shape += $",loop=loop=-1:size=1:start=0,fps={clock.Rate},trim=end_frame={clock.MainFrames},fade=t=in:st={T(from)}:d=0.300:alpha=1";
+                if (ends) shape += $",fade=t=out:st={T(Math.Max(from, to - 0.3))}:d=0.300:alpha=1";
+            }
+            if (from > 0 || ends) enable = $":enable='gte(t,{T(from)})" + (ends ? $"*lt(t,{T(to)})'" : "'");
+        }
+        return shape + $"[{output}t];[{video}][{output}t]overlay=(W-w)/2:{N(room.Top)}+({N(room.Height)}-h)*{N(p.Layer.Position / 100)}{enable}[{output}]";
+    }
+
+    /// <summary>Trecho principal enquadrado, com ajustes, logo e textos: <paramref name="input"/> → [<paramref name="output"/>].</summary>
+    private static string MainPicture(string input, string output, VideoOptions o, VideoSources s, int w, int h, int logoInput,
+        List<(int Input, VideoTextPicture Picture)> texts, Timeline? clock)
+    {
+        var g = Fit(input, output + "a", (s.Info.Width, s.Info.Height), s.Info, o, w, h, Turn(o));
         var last = output + "a";
         var adjust = Adjust(o);
         if (adjust.Length > 0)
@@ -249,8 +289,18 @@ public static class VideoPlan
             g += $";[{last}]{adjust}[{output}c]";
             last = output + "c";
         }
-        if (s.Logo != null) g += ";" + Logo(last, $"{logoInput}:v", output + "d", o, w, h);
-        if (s.Logo != null) last = output + "d";
+        if (s.Logo != null)
+        {
+            g += ";" + Logo(last, $"{logoInput}:v", output + "d", o, w, h);
+            last = output + "d";
+        }
+        var full = Size(o, s.Info);
+        for (var i = 0; i < texts.Count; i++)
+        {
+            var next = $"{output}x{i}";
+            g += ";" + Text(last, texts[i].Input, next, texts[i].Picture, o, w, h, full, clock);
+            last = next;
+        }
         return g + $";[{last}]null[{output}]";
     }
 
@@ -272,13 +322,14 @@ public static class VideoPlan
         var coverIn = s.Cover != null ? Add("-framerate", t.Rate, "-i", s.Cover) : -1;
         var endIn = s.End == null ? -1 : s.EndInfo != null ? Add("-i", s.End) : Add("-framerate", t.Rate, "-i", s.End);
         var logoIn = s.Logo != null ? Add("-i", s.Logo) : -1;
+        var texts = s.Texts.Where(p => Span(p.Layer, t.Seconds(t.MainFrames)) != null).Select(p => (Input: Add("-i", p.Path), Picture: p)).ToList();
         var musicIn = s.Music != null && o.UsesMusic ? Add("-stream_loop", "-1", "-i", s.Music) : -1;
 
         var g = new List<string>();
         // imagem
         var speed = o.Speed != 1 ? $"setpts=PTS/{N(o.Speed)}," : "";
         g.Add($"[{mainIn}:{s.Info.VideoIndex}]{speed}fps={t.Rate}:start_time=0[m0]");
-        g.Add(MainPicture("m0", "m1", o, s, w, h, logoIn));
+        g.Add(MainPicture("m0", "m1", o, s, w, h, logoIn, texts, t));
         g.Add($"[m1]tpad=stop=-1:stop_mode=clone,trim=end_frame={t.MainFrames}[mv]");
         var body = "mv";
         if (coverIn >= 0)
@@ -482,7 +533,15 @@ public static class VideoPlan
             var at = Math.Max(0, Math.Min(o.TrimStart + time * o.Speed, s.Info.Duration - 0.1));
             a.AddRange(new[] { "-ss", T(at), "-i", s.Main });
             if (s.Logo != null) a.AddRange(new[] { "-i", s.Logo });
-            g = MainPicture($"0:{s.Info.VideoIndex}", "p", o, s, w, h, 1);
+            var length = Math.Max(0.1, (s.Info.Duration - o.TrimStart - o.TrimEnd) / o.Speed);
+            var texts = new List<(int Input, VideoTextPicture Picture)>();
+            foreach (var p in s.Texts)
+            {
+                if (Span(p.Layer, length) is not { } on || time < on.From || (time >= on.To && on.To < length)) continue;
+                a.AddRange(new[] { "-i", p.Path });
+                texts.Add(((s.Logo == null ? 1 : 2) + texts.Count, p));
+            }
+            g = MainPicture($"0:{s.Info.VideoIndex}", "p", o, s, w, h, 1, texts, null);
         }
         a.AddRange(new[] { "-filter_complex", g + ";[p]scale=in_color_matrix=bt709:in_range=tv,format=rgb24[v]", "-map", "[v]" });
         a.AddRange(PngOut);
@@ -536,6 +595,7 @@ public static class VideoPlan
         var parts = new List<string> { $"{t.W}×{t.H}", Clock(t.Duration), $"{Round(t.Fps)} fps" };
         if (t.CoverFrames > 0) parts.Add($"capa de {o.CoverTime.Label()}");
         if (t.EndFrames > 0) parts.Add($"final de {Clock(t.Seconds(t.EndFrames))}");
+        if (s.Texts.Count > 0) parts.Add(s.Texts.Count == 1 ? "1 texto" : $"{s.Texts.Count} textos");
         if (o.Speed != 1) parts.Add($"{N(o.Speed)[..^1].TrimEnd('0').TrimEnd('.').Replace(".", ",")}×");
         parts.Add(o.CleanMetadata ? "sem metadados" : "com os metadados do original");
         return string.Join(" · ", parts);
@@ -552,6 +612,8 @@ public static class VideoPlan
         if (k > 1.6) notes.Add($"Resolução baixa ({s.Info.Width}×{s.Info.Height}): a imagem vai ser ampliada e pode ficar borrada.");
         if (s.Info.IsHdr) notes.Add("Vídeo em HDR: as cores passam para SDR, o padrão dos anúncios.");
         if (t.Shortened) notes.Add($"Passa do limite de {o.Limit.Label()}: o vídeo principal fica com {Clock(t.Seconds(t.MainFrames))}.");
+        foreach (var p in s.Texts.Where(p => Span(p.Layer, t.Seconds(t.MainFrames)) == null))
+            notes.Add($"O texto de {p.Slot.Label()} não aparece: ele entra em {Clock(p.Layer.Start)} e o vídeo principal tem {Clock(t.Seconds(t.MainFrames))}.");
         if (!s.Info.HasAudio && o.Sound == VideoSound.Keep) notes.Add("O original não tem som.");
         return notes;
     }
@@ -559,10 +621,22 @@ public static class VideoPlan
 
 public static class VideoNames
 {
-    /// <summary>Nome de um arquivo, sem extensão: <c>video_001</c>, <c>video_001_capa2</c> ou o nome original.</summary>
-    public static string Base(int index, int total, VideoOptions o, string original, int? cover)
+    /// <summary>O que diferencia uma versão das outras: <c>_capa2_titulo1_trilha3</c>. Só entra o que tem mais de uma opção.</summary>
+    public static string Tail(VideoOptions o, VideoVersion v)
     {
-        var tail = cover is int c ? $"_capa{c}" : "";
+        var tail = CoverTail(o, v);
+        foreach (var slot in VideoLabels.All<VideoTextSlot>())
+            if (o.Written(slot).Count > 1) tail += $"_{slot.Tag()}{v[slot] + 1}";
+        if (o.Musics.Count > 1) tail += $"_trilha{v.Music + 1}";
+        return tail;
+    }
+
+    /// <summary>Só a parte da capa, para o JPG dela.</summary>
+    public static string CoverTail(VideoOptions o, VideoVersion v) => o.CoverUse == VideoCoverUse.All && o.Covers.Count > 1 ? $"_capa{v.Cover + 1}" : "";
+
+    /// <summary>Nome de um arquivo, sem extensão: <c>video_001</c>, <c>video_001_capa2</c> ou o nome original.</summary>
+    public static string Base(int index, int total, VideoOptions o, string original, string tail = "")
+    {
         if (o.Naming == VideoNaming.Original) return StoryNames.CleanPrefix(original, "video") + tail;
         var width = Math.Max(3, Math.Max(total, 1).ToString(CultureInfo.InvariantCulture).Length);
         return $"{StoryNames.CleanPrefix(o.Prefix, "video")}_{Math.Max(index, 0).ToString(CultureInfo.InvariantCulture).PadLeft(width, '0')}{tail}";
