@@ -35,6 +35,40 @@ jobs:
           xcodebuild -project IMPCriativos.xcodeproj -scheme IMPCriativos -configuration Debug \
             -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY="-" build 2>&1 | tee build.log
 
+      # 1.0.0-beta.31: abre cada tela com dados de exemplo e guarda capturas (prévias em base64 no log)
+      - name: Capturas das telas (Mac)
+        run: |
+          mkdir -p /tmp/shots
+          APP="build/Build/Products/Debug/IMP Criativos.app/Contents/MacOS/IMP Criativos"
+          ls -la "$(dirname "$APP")"
+          IMP_SHOTS=/tmp/shots "$APP" > /tmp/tour.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 240); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill -9 $PID 2>/dev/null || true
+          wait $PID || echo "saiu com código $?"
+          tail -400 /tmp/tour.log
+          if [ ! -f /tmp/shots/11-prompts.png ]; then
+            sleep 5
+            for r in ~/Library/Logs/DiagnosticReports/IMP*; do echo "== $r"; head -c 9000 "$r"; done
+          fi
+          ls -la /tmp/shots
+          for f in /tmp/shots/*.png; do
+            n=$(basename "$f" .png)
+            sips -Z 1000 -s format jpeg -s formatOptions 70 "$f" --out "/tmp/shots/$n-previa.jpg" >/dev/null
+            base64 -i "/tmp/shots/$n-previa.jpg" | tr -d '\n' | fold -w 4000 | sed "s#^#CAPTURA-MAC-B64 $n #"
+            echo
+          done
+          test -f /tmp/shots/11-prompts.png
+
+      - name: Guardar capturas do Mac
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-mac
+          path: /tmp/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Testes automáticos (velocidade e paralelismo)
         run: |
           set -o pipefail
