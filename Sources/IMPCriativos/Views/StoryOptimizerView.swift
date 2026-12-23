@@ -334,6 +334,7 @@ struct StoryOptimizerView: View {
         if batch.options.linesEnabled {
             Text("Linhas — \(batch.options.lineStyle.label)").font(.subheadline.weight(.semibold))
             slider("Intensidade das linhas", $batch.options.customLines.opacityPercent, StoryTexture.percentRange, step: 1, format: "%.0f%%")
+            slider("Irregularidade", $batch.options.customLines.irregularity, StoryTexture.irregularityRange, step: 1, format: "%.0f%%")
             if batch.options.lineStyle == .stripe {
                 slider("Espaçamento", $batch.options.customLines.spacing, StoryTexture.stripeSpacingRange, step: 1, format: "%.0f px")
                 slider("Ângulo", $batch.options.customLines.angle, StoryTexture.angleRange, step: 1, format: "%.0f°")
@@ -344,8 +345,7 @@ struct StoryOptimizerView: View {
                 slider("Espessura", $batch.options.customLines.thickness, StoryTexture.thicknessRange, step: 1, format: "%.0f px")
                 if batch.options.lineStyle == .tone {
                     slider("Ângulo", $batch.options.customLines.angle, StoryTexture.angleRange, step: 1, format: "%.0f°")
-                    slider("Irregularidade", $batch.options.customLines.irregularity, StoryTexture.percentRange, step: 1, format: "%.0f%%")
-                    Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: 0% são linhas contínuas e iguais; quanto mais alto, mais elas variam de força, têm falhas e saem um pouco do lugar. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
+                    Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Picker("Mistura", selection: $batch.options.customLines.blend) {
@@ -357,7 +357,7 @@ struct StoryOptimizerView: View {
                         Text("**Overlay:** depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.")
                     }
                     .font(.caption).foregroundStyle(.secondary)
-                    Text("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
+                    Text("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -385,7 +385,7 @@ struct StoryOptimizerView: View {
     }
 
     /// beta.28: legenda do Personalizado das Listras suaves.
-    static let stripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); a faixa clara e a escura têm sempre a mesma largura. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%)."
+    static let stripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%)."
 
     /// Resumo das texturas do preset em uma linha.
     static func describe(_ t: StoryTexture) -> String {
@@ -397,9 +397,9 @@ struct StoryOptimizerView: View {
             case .tone:
                 parts.append("linhas no tom (mantêm a cor) \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, \(Int(t.lineAngle))°, espaçamento \(Int(t.lineSpacing)) px, espessura \(Int(t.lineThickness)) px, irregularidade \(Int(t.lineIrregularity))%")
             case .ink:
-                parts.append("linhas em gravura \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, espaçamento \(Int(t.lineSpacing)) px, espessura \(Int(t.lineThickness)) px, \(t.lineBlend.label)")
+                parts.append("linhas em gravura \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, espaçamento \(Int(t.lineSpacing)) px, espessura \(Int(t.lineThickness)) px, irregularidade \(Int(t.lineIrregularity))%, \(t.lineBlend.label)")
             case .stripe:
-                parts.append("listras suaves (neutras) \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, \(Int(t.lineAngle))°, espaçamento \(Int(t.lineSpacing)) px")
+                parts.append("listras suaves (neutras) \(t.lineDirection.label.lowercased()), \(Int(t.lineOpacityPercent))%, \(Int(t.lineAngle))°, espaçamento \(Int(t.lineSpacing)) px, irregularidade \(Int(t.lineIrregularity))%")
             }
         }
         if t.jitter { parts.append("serrilhado \(Int(t.jitterPercent))%") }

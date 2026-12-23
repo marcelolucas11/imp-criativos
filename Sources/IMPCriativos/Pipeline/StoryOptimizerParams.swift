@@ -379,8 +379,9 @@ enum StoryLineDirection: String, CaseIterable, Identifiable, Codable {
 /// 1.0.0-beta.25: estilo das linhas.
 /// - `tone`: mantém a cor. Só clareia e escurece o próprio pixel (multiplica R, G e B pelo mesmo fator), de leve, com borda suave,
 ///   ângulo livre e linhas irregulares (riscos de comprimento e força diferentes, com falhas), como chuva ou filme riscado.
+/// beta.30: os três estilos são irregulares, em todos os níveis (o mínimo é `StoryTexture.irregularityRange`).
 /// - `ink`: gravura em preto e branco (beta.24): faixa escura com realce claro, pixel exato a 45°, hard-light ou overlay.
-/// - `stripe` (beta.28): listras suaves e neutras, como a trama de impressão do criativo de referência: onda senoidal regular
+/// - `stripe` (beta.28): listras suaves e neutras, como a trama de impressão do criativo de referência: onda senoidal
 ///   (faixa clara e escura com a mesma largura), o mesmo valor somado em R, G e B, e nada no preto e no branco puros.
 enum StoryLineStyle: String, CaseIterable, Identifiable, Codable {
     case tone
@@ -402,7 +403,7 @@ enum StoryLineStyle: String, CaseIterable, Identifiable, Codable {
         case .tone:
             return "Clareia e escurece o próprio pixel sem trocar a cor: o verde continua verde, o amarelo continua amarelo. Borda suave, riscos irregulares e quase nada sobre áreas muito claras (texto branco fica limpo)."
         case .ink:
-            return "Faixa escura (preto) com um realce claro (branco) colado. Bem marcado e digital: aparece até sobre texto branco e fundo preto."
+            return "Faixa escura (preto) com um realce claro (branco) colado. Riscos irregulares, com falhas e força diferente. Bem marcado: aparece até sobre texto branco e fundo preto."
         case .stripe:
             return StoryLineStyle.stripeHint
         }
@@ -410,7 +411,7 @@ enum StoryLineStyle: String, CaseIterable, Identifiable, Codable {
 }
 
 extension StoryLineStyle {
-    static let stripeHint = "Listras finas e regulares, claras e escuras na mesma largura, como uma trama de impressão. Clareiam e escurecem por igual nos três canais (a faixa clara fica levemente acinzentada). Somem no preto e no branco puros, então o texto branco fica limpo."
+    static let stripeHint = "Listras finas e irregulares, claras e escuras, com largura e força diferentes e algumas falhas. Clareiam e escurecem por igual nos três canais (a faixa clara fica levemente acinzentada). Somem no preto e no branco puros, então o texto branco fica limpo."
 }
 
 /// Modo de mistura das linhas com a imagem (beta.24: só os de alto impacto; Multiply e Soft-light saíram).
@@ -473,7 +474,7 @@ struct StoryTexture: Codable, Equatable {
     var lineSpacing = 10.0
     var lineThickness = 2.0
     var lineBlend: StoryLineBlend = .hardLight
-    /// 1.0.0-beta.25: estilo, ângulo (só no Tom; a Gravura fica em 45° pixel exato) e irregularidade (só no Tom).
+    /// 1.0.0-beta.25: estilo, ângulo (só no Tom; a Gravura fica em 45° pixel exato) e irregularidade (beta.30: nos três estilos).
     var lineStyle: StoryLineStyle = .tone
     var lineAngle = 55.0
     var lineIrregularity = 60.0
@@ -489,6 +490,8 @@ struct StoryTexture: Codable, Equatable {
 
     static let percentRange: ClosedRange<Double> = 0...100
     static let spacingRange: ClosedRange<Double> = 4...18
+    /// 1.0.0-beta.30: as linhas são sempre irregulares, então o slider não chega a 0%.
+    static let irregularityRange: ClosedRange<Double> = 20...100
     static let thicknessRange: ClosedRange<Double> = 2...8
     static let aberrationMaxPixels = 6
     /// Teto da opacidade da faixa escura (a leitura do texto não some mesmo com o slider em 100%).
@@ -606,7 +609,7 @@ struct StoryTexture: Codable, Equatable {
         // pelo menos 2px de folga: sobra espaço para a faixa de realce e para um intervalo
         t.lineThickness = max(Self.thicknessRange.lowerBound, min(c(lineThickness, Self.thicknessRange).rounded(), t.lineSpacing - 2))
         t.lineAngle = c(lineAngle, Self.angleRange).rounded()
-        t.lineIrregularity = c(lineIrregularity, Self.percentRange)
+        t.lineIrregularity = c(lineIrregularity, Self.irregularityRange)
         t.jitterPercent = c(jitterPercent, Self.percentRange)
         t.aberrationPercent = c(aberrationPercent, Self.percentRange)
         t.bloomPercent = c(bloomPercent, Self.percentRange)
@@ -646,15 +649,16 @@ struct StoryLineSettings: Codable, Equatable {
     var opacityPercent = 50.0
     var spacing = 10.0
     var thickness = 2.0
-    /// Só no Tom.
+    /// Só no Tom e nas Listras (a Gravura fica em 45°).
     var angle = 55.0
+    /// beta.30: nos três estilos.
     var irregularity = 60.0
     /// Só na Gravura.
     var blend: StoryLineBlend = .hardLight
 
     init() {}
 
-    init(opacityPercent: Double, spacing: Double, thickness: Double, angle: Double = 55, irregularity: Double = 0, blend: StoryLineBlend = .hardLight) {
+    init(opacityPercent: Double, spacing: Double, thickness: Double, angle: Double = 55, irregularity: Double = 60, blend: StoryLineBlend = .hardLight) {
         self.opacityPercent = opacityPercent
         self.spacing = spacing
         self.thickness = thickness
@@ -684,13 +688,13 @@ struct StoryLineSettings: Codable, Equatable {
         case (.tone, .subtle): return StoryLineSettings(opacityPercent: 30, spacing: 10, thickness: 2, angle: 55, irregularity: 60)
         case (.tone, .intense): return StoryLineSettings(opacityPercent: 90, spacing: 8, thickness: 3, angle: 55, irregularity: 40)
         case (.tone, _): return StoryLineSettings(opacityPercent: 60, spacing: 9, thickness: 3, angle: 55, irregularity: 50)
-        case (.ink, .subtle): return StoryLineSettings(opacityPercent: 20, spacing: 12, thickness: 2, blend: .hardLight)
-        case (.ink, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 8, thickness: 4, blend: .hardLight)
-        case (.ink, _): return StoryLineSettings(opacityPercent: 50, spacing: 8, thickness: 3, blend: .hardLight)
+        case (.ink, .subtle): return StoryLineSettings(opacityPercent: 20, spacing: 12, thickness: 2, irregularity: 60, blend: .hardLight)
+        case (.ink, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 8, thickness: 4, irregularity: 60, blend: .hardLight)
+        case (.ink, _): return StoryLineSettings(opacityPercent: 50, spacing: 8, thickness: 3, irregularity: 60, blend: .hardLight)
         // beta.28: o espaçamento e o ângulo são os do criativo de referência; o nível só muda a força
-        case (.stripe, .subtle): return StoryLineSettings(opacityPercent: 35, spacing: 12, thickness: 2, angle: 55, irregularity: 0)
-        case (.stripe, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 12, thickness: 2, angle: 55, irregularity: 0)
-        case (.stripe, _): return StoryLineSettings(opacityPercent: 60, spacing: 12, thickness: 2, angle: 55, irregularity: 0)
+        case (.stripe, .subtle): return StoryLineSettings(opacityPercent: 35, spacing: 12, thickness: 2, angle: 55, irregularity: 60)
+        case (.stripe, .intense): return StoryLineSettings(opacityPercent: 85, spacing: 12, thickness: 2, angle: 55, irregularity: 60)
+        case (.stripe, _): return StoryLineSettings(opacityPercent: 60, spacing: 12, thickness: 2, angle: 55, irregularity: 60)
         }
     }
 
@@ -702,7 +706,9 @@ struct StoryLineSettings: Codable, Equatable {
         spacing = v(.spacing, spacing)
         thickness = v(.thickness, thickness)
         angle = v(.angle, angle)
-        irregularity = v(.irregularity, irregularity)
+        // beta.30: antes, a Gravura e as Listras gravavam 0% (e o Tom aceitava 0%). Agora toda linha é irregular.
+        let saved: Double = v(.irregularity, irregularity)
+        irregularity = saved < StoryTexture.irregularityRange.lowerBound ? 60 : saved
         blend = v(.blend, blend)
     }
 }
@@ -1082,6 +1088,9 @@ struct StoryParams: Equatable {
             // linhas variam pouco entre imagens (90% a 100% do nível): têm que aparecer em todas
             let lineLevel = t.lineOpacityPercent / 100 * (0.9 + 0.1 * lineLevelU)
             p.lineStyle = t.lineStyle
+            // beta.30: irregularidade e desenho sorteado nos três estilos (a semente é a que o Tom já usava)
+            p.lineIrregularity = min(max(t.lineIrregularity / 100, 0), 1)
+            p.lineSeed = lineSeed
             switch t.lineStyle {
             case .ink:
                 p.lineOpacity = StoryTexture.lineAlpha(level: lineLevel)
@@ -1089,8 +1098,6 @@ struct StoryParams: Equatable {
                 p.lineOpacity = StoryTexture.toneAmplitude(level: lineLevel)
                 // ±3° por imagem em volta do ângulo escolhido
                 p.lineAngle = min(max(t.lineAngle + (lineAngleU * 2 - 1) * 3, StoryTexture.angleRange.lowerBound), StoryTexture.angleRange.upperBound)
-                p.lineIrregularity = min(max(t.lineIrregularity / 100, 0), 1)
-                p.lineSeed = lineSeed
             case .stripe:
                 // beta.28: nenhum sorteio novo — usa o mesmo ±3° do Tom
                 p.lineOpacity = StoryTexture.stripeAmplitude(level: lineLevel)

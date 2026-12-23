@@ -73,6 +73,15 @@ public static class StoryTextureEffects
         var useBack = p.LineDirection != StoryLineDirection.Slash;
         var useFwd = p.LineDirection != StoryLineDirection.Backslash;
         var cross = useBack && useFwd;
+        var irr = double.IsFinite(p.LineIrregularity) ? Math.Min(Math.Max(p.LineIrregularity, 0), 1) : 0;
+        if (irr > 0)
+        {
+            var luts = InkLevelLUTs(p.LineBlend, p.LineOpacity, cross);
+            var seedFwd = cross ? (p.LineSeed ^ 0x9E3779B97F4A7C15UL) : p.LineSeed;
+            if (useBack) InkIrregularLayer(px, W, H, s, t, h, irr, luts, false, p.LinePhase, p.LineSeed);
+            if (useFwd) InkIrregularLayer(px, W, H, s, t, h, irr, luts, true, cross ? p.LinePhase2 : p.LinePhase, seedFwd);
+            return;
+        }
         var (ld, ll) = LineLUTs(p.LineBlend, p.LineOpacity, cross);
         var phaseBack = p.LinePhase;
         // no X a segunda diagonal tem fase própria; sozinha, a `/` usa a mesma fase da `\`
@@ -96,6 +105,76 @@ public static class StoryTextureEffects
                 }
                 kb++; if (kb == s) kb = 0;
                 kf++; if (kf == s) kf = 0;
+                o += 4;
+            }
+        }
+    }
+
+    // MARK: - Gravura irregular (beta.30)
+
+    /// <summary>Passos de força da Gravura irregular: cada trecho usa a tabela mais próxima da própria força.</summary>
+    public const int InkLevels = 32;
+
+    /// <summary><see cref="LineLUTs"/> para cada força de 0 a <see cref="InkLevels"/>: [força][faixa escura, realce][valor], num vetor só.</summary>
+    public static byte[] InkLevelLUTs(StoryLineBlend blend, double opacity, bool cross)
+    {
+        var outp = new byte[(InkLevels + 1) * 512];
+        for (var i = 0; i <= InkLevels; i++)
+        {
+            var part = (double)i / InkLevels;
+            var (dark, light) = LineLUTs(blend, opacity * part, cross);
+            dark.CopyTo(outp, i * 512);
+            light.CopyTo(outp, i * 512 + 256);
+        }
+        return outp;
+    }
+
+    /// <summary>Quantos px a linha anda dentro do próprio período (0 a <paramref name="room"/>): nunca encosta na vizinha.</summary>
+    public static int InkShift(int line, int room, double r, ulong seed)
+    {
+        var span = (room + 1) * r;
+        return Math.Min(room, (int)(Hash01(line, -7, seed) * span));
+    }
+
+    /// <summary>
+    /// Uma família de linhas da Gravura com irregularidade: as faixas continuam em pixel exato a 45°, mas cada linha sai um
+    /// pouco do lugar e é feita dos mesmos trechos do Tom (<see cref="ToneStrength"/>): força diferente, e alguns somem.
+    /// </summary>
+    public static void InkIrregularLayer(byte[] buf, int W, int H, int s, int t, int h, double r, byte[] lut, bool slash, int phase, ulong seed)
+    {
+        var room = Math.Max(0, s - t - h);
+        const double segLen = StoryTexture.ToneSegmentLength;
+        var diag = Math.Sqrt(0.5);
+        for (var y = 0; y < H; y++)
+        {
+            var start = phase + (slash ? y : -y);
+            var k = ((start % s) + s) % s;
+            var line = (start - k) / s;
+            var shift = InkShift(line, room, r, seed);
+            var o = y * W * 4;
+            for (var x = 0; x < W; x++)
+            {
+                var d = k - shift;
+                if (d >= 0 && d < t + h)
+                {
+                    var along = (slash ? x - y : x + y) * diag;
+                    var f = ToneStrength(line, along, segLen, r, seed);
+                    var level = (int)R.Round(f * InkLevels);
+                    if (level > 0)
+                    {
+                        var b = level * 512 + (d < t ? 0 : 256);
+                        buf[o] = lut[b + buf[o]];
+                        buf[o + 1] = lut[b + buf[o + 1]];
+                        buf[o + 2] = lut[b + buf[o + 2]];
+                    }
+                }
+                k++;
+                if (k == s)
+                {
+                    k = 0;
+                    line++;
+                    shift = InkShift(line, room, r, seed);
+                }
                 o += 4;
             }
         }
@@ -339,10 +418,52 @@ public static class StoryTextureEffects
         return outp;
     }
 
+    /// <summary>beta.30: divisa entre as listras <c>i − 1</c> e <c>i</c>, em períodos: anda até ±0,25·r em volta de <c>i</c>.</summary>
+    public static double StripeEdge(int i, double r, ulong seed)
+    {
+        var h = Hash01(i, -7, seed);
+        return i + (h * 2 - 1) * 0.25 * r;
+    }
+
+    /// <summary>beta.30: percorre uma linha de pixels guardando a listra atual (as divisas só são recalculadas quando a listra muda).</summary>
+    private struct StripeCursor
+    {
+        private readonly double _r;
+        private readonly ulong _seed;
+        private int _line;
+        private double _lo, _hi;
+
+        public StripeCursor(double n, double r, ulong seed)
+        {
+            _r = r;
+            _seed = seed;
+            var i = (int)Math.Floor(n);
+            if (n < StripeEdge(i, r, seed)) i--;
+            _line = i;
+            _lo = StripeEdge(i, r, seed);
+            _hi = StripeEdge(i + 1, r, seed);
+        }
+
+        /// <summary>Onda (−1 a 1) já com a força do trecho. <paramref name="n"/> só pode crescer de uma chamada para a outra.</summary>
+        public double Value(double n, double u)
+        {
+            while (n >= _hi)
+            {
+                _line++;
+                _lo = _hi;
+                _hi = StripeEdge(_line + 1, _r, _seed);
+            }
+            var f = (n - _lo) / (_hi - _lo);
+            var step = (int)Math.Floor(f * StripeWaveSteps) & (StripeWaveSteps - 1);
+            return StripeWave[step] * ToneStrength(_line, u, StoryTexture.ToneSegmentLength, _r, _seed);
+        }
+    }
+
     /// <summary>
-    /// Listras suaves e neutras (mesmo algoritmo de <c>applyStripeLines</c> no Mac): onda senoidal regular de período
+    /// Listras suaves e neutras (mesmo algoritmo de <c>applyStripeLines</c> no Mac): onda senoidal de período
     /// <c>LineSpacing</c> px a <c>LineAngle</c> graus; soma o MESMO valor em R, G e B (<c>LineOpacity · onda · peso · 255</c>),
     /// com o peso vindo da luminância suavizada ANTES das listras. No X as duas famílias somam no mesmo passo.
+    /// beta.30: com irregularidade, cada listra tem a própria largura (<see cref="StripeEdge"/>) e trechos de força diferente, com falhas.
     /// </summary>
     public static void ApplyStripeLines(byte[] px, int W, int H, StoryParams p)
     {
@@ -364,6 +485,42 @@ public static class StoryTextureEffects
         var stepX = sn * scale;
         double phaseBack = p.LinePhase;
         double phaseFwd = cross ? p.LinePhase2 : p.LinePhase;
+        var irr = double.IsFinite(p.LineIrregularity) ? Math.Min(Math.Max(p.LineIrregularity, 0), 1) : 0;
+        if (irr > 0)
+        {
+            var seedFwd = cross ? (p.LineSeed ^ 0x9E3779B97F4A7C15UL) : p.LineSeed;
+            for (var y = 0; y < H; y++)
+            {
+                var back = new StripeCursor((phaseBack - y * cs) / spacing, irr, p.LineSeed);
+                var fwd = new StripeCursor((phaseFwd + y * cs) / spacing, irr, seedFwd);
+                for (var x = 0; x < W; x++)
+                {
+                    var i = y * W + x;
+                    int l = luma[i];
+                    double w = 0;
+                    if (useBack)
+                    {
+                        var v = back.Value((phaseBack - y * cs + x * sn) / spacing, x * cs + y * sn);
+                        w += v * (v > 0 ? StripeLightWeight[l] : StripeDarkWeight[l]);
+                    }
+                    if (useFwd)
+                    {
+                        var v = fwd.Value((phaseFwd + y * cs + x * sn) / spacing, x * cs - y * sn);
+                        w += v * (v > 0 ? StripeLightWeight[l] : StripeDarkWeight[l]);
+                    }
+                    if (w != 0)
+                    {
+                        var d = w * amp;
+                        for (var c = 0; c < 3; c++)
+                        {
+                            var q = R.Round(px[i * 4 + c] + d);
+                            px[i * 4 + c] = (byte)Math.Min(Math.Max(q, 0), 255);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         var wave = StripeWave;
         var up = StripeLightWeight;
         var down = StripeDarkWeight;

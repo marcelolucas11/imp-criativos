@@ -432,6 +432,7 @@ public sealed class StoryOptimizerView : Page
             var l = o.CustomLines;
             yield return U.T($"Linhas — {o.LineStyle.Label()}", bold: true);
             yield return SliderRow("Intensidade das linhas", l.OpacityPercent, StoryTexture.PercentRange, 1, "{0:0}%", (x, v) => { var c = x.CustomLines; c.OpacityPercent = v; x.CustomLines = c; });
+            yield return SliderRow("Irregularidade", l.Irregularity, StoryTexture.IrregularityRange, 1, "{0:0}%", (x, v) => { var c = x.CustomLines; c.Irregularity = v; x.CustomLines = c; });
             if (o.LineStyle == StoryLineStyle.Stripe)
             {
                 yield return SliderRow("Espaçamento", l.Spacing, StoryTexture.StripeSpacingRange, 1, "{0:0} px", (x, v) => { var c = x.CustomLines; c.Spacing = v; x.CustomLines = c; });
@@ -445,15 +446,14 @@ public sealed class StoryOptimizerView : Page
                 if (o.LineStyle == StoryLineStyle.Tone)
                 {
                     yield return SliderRow("Ângulo", l.Angle, StoryTexture.AngleRange, 1, "{0:0}°", (x, v) => { var c = x.CustomLines; c.Angle = v; x.CustomLines = c; });
-                    yield return SliderRow("Irregularidade", l.Irregularity, StoryTexture.PercentRange, 1, "{0:0}%", (x, v) => { var c = x.CustomLines; c.Irregularity = v; x.CustomLines = c; });
-                    yield return U.Caption("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: 0% são linhas contínuas e iguais; quanto mais alto, mais elas variam de força, têm falhas e saem um pouco do lugar. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).");
+                    yield return U.Caption("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).");
                 }
                 else
                 {
                     yield return U.Labeled("Mistura", U.Segmented(StoryLabels.Blends, l.Blend, b => b.Label(), v => Edit(x => { var c = x.CustomLines; c.Blend = v; x.CustomLines = c; })));
                     yield return U.Caption("Hard-light: a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.");
                     yield return U.Caption("Overlay: depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.");
-                    yield return U.Caption("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");
+                    yield return U.Caption("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");
                 }
             }
             yield return U.Divider();
@@ -487,7 +487,7 @@ public sealed class StoryOptimizerView : Page
     }
 
     /// <summary>beta.28: legenda do Personalizado das Listras suaves (igual à do Mac).</summary>
-    public const string StripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); a faixa clara e a escura têm sempre a mesma largura. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%).";
+    public const string StripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: quanto mais alto, mais as linhas variam de força, têm falhas e saem um pouco do lugar (mínimo de 20%: elas são sempre irregulares). Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%).";
 
     /// <summary>Resumo das texturas do preset em uma linha.</summary>
     public static string Describe(StoryTexture t)
@@ -497,9 +497,9 @@ public sealed class StoryOptimizerView : Page
         else if (t.LineStyle == StoryLineStyle.Tone)
             parts.Add($"linhas no tom (mantêm a cor) {t.LineDirection.Label().ToLowerInvariant()}, {(int)t.LineOpacityPercent}%, {(int)t.LineAngle}°, espaçamento {(int)t.LineSpacing} px, espessura {(int)t.LineThickness} px, irregularidade {(int)t.LineIrregularity}%");
         else if (t.LineStyle == StoryLineStyle.Stripe)
-            parts.Add($"listras suaves (neutras) {t.LineDirection.Label().ToLowerInvariant()}, {(int)t.LineOpacityPercent}%, {(int)t.LineAngle}°, espaçamento {(int)t.LineSpacing} px");
+            parts.Add($"listras suaves (neutras) {t.LineDirection.Label().ToLowerInvariant()}, {(int)t.LineOpacityPercent}%, {(int)t.LineAngle}°, espaçamento {(int)t.LineSpacing} px, irregularidade {(int)t.LineIrregularity}%");
         else
-            parts.Add($"linhas em gravura {t.LineDirection.Label().ToLowerInvariant()}, {(int)t.LineOpacityPercent}%, espaçamento {(int)t.LineSpacing} px, espessura {(int)t.LineThickness} px, {t.LineBlend.Label()}");
+            parts.Add($"linhas em gravura {t.LineDirection.Label().ToLowerInvariant()}, {(int)t.LineOpacityPercent}%, espaçamento {(int)t.LineSpacing} px, espessura {(int)t.LineThickness} px, irregularidade {(int)t.LineIrregularity}%, {t.LineBlend.Label()}");
         if (t.Jitter) parts.Add($"serrilhado {(int)t.JitterPercent}%");
         if (t.Aberration) parts.Add($"aberração RGB {(int)t.AberrationPercent}%");
         if (t.Bloom) parts.Add($"ofuscação {(int)t.BloomPercent}%");

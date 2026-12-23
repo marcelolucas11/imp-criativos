@@ -163,8 +163,8 @@ public static class StoryLabels
     public static string Hint(this StoryLineStyle s) => s switch
     {
         StoryLineStyle.Tone => "Clareia e escurece o próprio pixel sem trocar a cor: o verde continua verde, o amarelo continua amarelo. Borda suave, riscos irregulares e quase nada sobre áreas muito claras (texto branco fica limpo).",
-        StoryLineStyle.Stripe => "Listras finas e regulares, claras e escuras na mesma largura, como uma trama de impressão. Clareiam e escurecem por igual nos três canais (a faixa clara fica levemente acinzentada). Somem no preto e no branco puros, então o texto branco fica limpo.",
-        _ => "Faixa escura (preto) com um realce claro (branco) colado. Bem marcado e digital: aparece até sobre texto branco e fundo preto.",
+        StoryLineStyle.Stripe => "Listras finas e irregulares, claras e escuras, com largura e força diferentes e algumas falhas. Clareiam e escurecem por igual nos três canais (a faixa clara fica levemente acinzentada). Somem no preto e no branco puros, então o texto branco fica limpo.",
+        _ => "Faixa escura (preto) com um realce claro (branco) colado. Riscos irregulares, com falhas e força diferente. Bem marcado: aparece até sobre texto branco e fundo preto.",
     };
 
     public static string Label(this StoryLineBlend b) => b == StoryLineBlend.HardLight ? "Hard-light" : "Overlay";
@@ -330,7 +330,7 @@ public sealed record StoryTexture
     public double LineSpacing { get; set; } = 10.0;
     public double LineThickness { get; set; } = 2.0;
     public StoryLineBlend LineBlend { get; set; } = StoryLineBlend.HardLight;
-    /// <summary>1.0.0-beta.25: estilo, ângulo (só no Tom) e irregularidade (só no Tom).</summary>
+    /// <summary>1.0.0-beta.25: estilo, ângulo (só no Tom) e irregularidade (beta.30: nos três estilos).</summary>
     public StoryLineStyle LineStyle { get; set; } = StoryLineStyle.Tone;
     public double LineAngle { get; set; } = 55.0;
     public double LineIrregularity { get; set; } = 60.0;
@@ -346,6 +346,8 @@ public sealed record StoryTexture
 
     public static readonly (double Lo, double Hi) PercentRange = (0, 100);
     public static readonly (double Lo, double Hi) SpacingRange = (4, 18);
+    /// <summary>1.0.0-beta.30: as linhas são sempre irregulares, então o slider não chega a 0%.</summary>
+    public static readonly (double Lo, double Hi) IrregularityRange = (20, 100);
     public static readonly (double Lo, double Hi) ThicknessRange = (2, 8);
     public const int AberrationMaxPixels = 6;
     /// <summary>Teto da opacidade da faixa escura (a leitura do texto não some mesmo com o slider em 100%).</summary>
@@ -430,7 +432,7 @@ public sealed record StoryTexture
         // pelo menos 2px de folga: sobra espaço para a faixa de realce e para um intervalo
         t.LineThickness = Math.Max(ThicknessRange.Lo, Math.Min(R.Round(C(LineThickness, ThicknessRange)), t.LineSpacing - 2));
         t.LineAngle = R.Round(C(LineAngle, AngleRange));
-        t.LineIrregularity = C(LineIrregularity, PercentRange);
+        t.LineIrregularity = C(LineIrregularity, IrregularityRange);
         t.JitterPercent = C(JitterPercent, PercentRange);
         t.AberrationPercent = C(AberrationPercent, PercentRange);
         t.BloomPercent = C(BloomPercent, PercentRange);
@@ -524,15 +526,16 @@ public sealed record StoryLineSettings
     public double OpacityPercent { get; set; } = 50.0;
     public double Spacing { get; set; } = 10.0;
     public double Thickness { get; set; } = 2.0;
-    /// <summary>Só no Tom.</summary>
+    /// <summary>Só no Tom e nas Listras (a Gravura fica em 45°).</summary>
     public double Angle { get; set; } = 55.0;
+    /// <summary>beta.30: nos três estilos.</summary>
     public double Irregularity { get; set; } = 60.0;
     /// <summary>Só na Gravura.</summary>
     public StoryLineBlend Blend { get; set; } = StoryLineBlend.HardLight;
 
     public StoryLineSettings() { }
 
-    public StoryLineSettings(double opacityPercent, double spacing, double thickness, double angle = 55, double irregularity = 0,
+    public StoryLineSettings(double opacityPercent, double spacing, double thickness, double angle = 55, double irregularity = 60,
         StoryLineBlend blend = StoryLineBlend.HardLight)
     {
         OpacityPercent = opacityPercent;
@@ -557,19 +560,29 @@ public sealed record StoryLineSettings
         t.LineBlend = Blend;
     }
 
+    /// <summary>
+    /// beta.30: antes, a Gravura e as Listras gravavam 0% (e o Tom aceitava 0%). Agora toda linha é irregular:
+    /// um valor salvo abaixo do mínimo passa para 60%.
+    /// </summary>
+    public StoryLineSettings AlwaysIrregular()
+    {
+        if (!(Irregularity >= StoryTexture.IrregularityRange.Lo)) Irregularity = 60;
+        return this;
+    }
+
     /// <summary>Níveis de cada estilo. Desligado e Personalizado não têm nível próprio (devolvem o Equilibrado).</summary>
     public static StoryLineSettings Preset(StoryTexturePreset level, StoryLineStyle style) => (style, level) switch
     {
         (StoryLineStyle.Tone, StoryTexturePreset.Subtle) => new(30, 10, 2, 55, 60),
         (StoryLineStyle.Tone, StoryTexturePreset.Intense) => new(90, 8, 3, 55, 40),
         (StoryLineStyle.Tone, _) => new(60, 9, 3, 55, 50),
-        (StoryLineStyle.Ink, StoryTexturePreset.Subtle) => new(20, 12, 2, blend: StoryLineBlend.HardLight),
-        (StoryLineStyle.Ink, StoryTexturePreset.Intense) => new(85, 8, 4, blend: StoryLineBlend.HardLight),
+        (StoryLineStyle.Ink, StoryTexturePreset.Subtle) => new(20, 12, 2, irregularity: 60, blend: StoryLineBlend.HardLight),
+        (StoryLineStyle.Ink, StoryTexturePreset.Intense) => new(85, 8, 4, irregularity: 60, blend: StoryLineBlend.HardLight),
         // beta.28: o espaçamento e o ângulo são os do criativo de referência; o nível só muda a força
-        (StoryLineStyle.Stripe, StoryTexturePreset.Subtle) => new(35, 12, 2, 55, 0),
-        (StoryLineStyle.Stripe, StoryTexturePreset.Intense) => new(85, 12, 2, 55, 0),
-        (StoryLineStyle.Stripe, _) => new(60, 12, 2, 55, 0),
-        _ => new(50, 8, 3, blend: StoryLineBlend.HardLight),
+        (StoryLineStyle.Stripe, StoryTexturePreset.Subtle) => new(35, 12, 2, 55, 60),
+        (StoryLineStyle.Stripe, StoryTexturePreset.Intense) => new(85, 12, 2, 55, 60),
+        (StoryLineStyle.Stripe, _) => new(60, 12, 2, 55, 60),
+        _ => new(50, 8, 3, irregularity: 60, blend: StoryLineBlend.HardLight),
     };
 }
 
@@ -760,9 +773,9 @@ public sealed class StoryOptionsConverter : JsonConverter<StoryOptions>
         o.VersionsPerImage = StoryJson.Get(c, "versionsPerImage", d.VersionsPerImage, options);
         o.TexturePreset = StoryJson.Get(c, "texturePreset", d.TexturePreset, options);
         o.CustomTexture = StoryJson.Get(c, "customTexture", d.CustomTexture, options);
-        o.CustomToneLines = StoryJson.Get(c, "customToneLines", d.CustomToneLines, options);
-        o.CustomInkLines = StoryJson.Get(c, "customInkLines", d.CustomInkLines, options);
-        o.CustomStripeLines = StoryJson.Get(c, "customStripeLines", d.CustomStripeLines, options);
+        o.CustomToneLines = StoryJson.Get(c, "customToneLines", d.CustomToneLines, options).AlwaysIrregular();
+        o.CustomInkLines = StoryJson.Get(c, "customInkLines", d.CustomInkLines, options).AlwaysIrregular();
+        o.CustomStripeLines = StoryJson.Get(c, "customStripeLines", d.CustomStripeLines, options).AlwaysIrregular();
         // beta.29: salvo antes desta versão → Zoom desligado e limpeza ligada (os padrões de fábrica)
         o.Zoom = StoryJson.Get(c, "zoom", d.Zoom, options);
         o.CleanMetadata = StoryJson.Get(c, "cleanMetadata", d.CleanMetadata, options);
@@ -1054,6 +1067,9 @@ public sealed record StoryParams
             // linhas variam pouco entre imagens (90% a 100% do nível): têm que aparecer em todas
             var lineLevel = t.LineOpacityPercent / 100 * (0.9 + 0.1 * lineLevelU);
             p.LineStyle = t.LineStyle;
+            // beta.30: irregularidade e desenho sorteado nos três estilos (a semente é a que o Tom já usava)
+            p.LineIrregularity = Math.Min(Math.Max(t.LineIrregularity / 100, 0), 1);
+            p.LineSeed = lineSeed;
             switch (t.LineStyle)
             {
                 case StoryLineStyle.Ink:
@@ -1063,8 +1079,6 @@ public sealed record StoryParams
                     p.LineOpacity = StoryTexture.ToneAmplitude(lineLevel);
                     // ±3° por imagem em volta do ângulo escolhido
                     p.LineAngle = Math.Min(Math.Max(t.LineAngle + (lineAngleU * 2 - 1) * 3, StoryTexture.AngleRange.Lo), StoryTexture.AngleRange.Hi);
-                    p.LineIrregularity = Math.Min(Math.Max(t.LineIrregularity / 100, 0), 1);
-                    p.LineSeed = lineSeed;
                     break;
                 case StoryLineStyle.Stripe:
                     // beta.28: nenhum sorteio novo — usa o mesmo ±3° do Tom

@@ -895,6 +895,97 @@ public sealed class StoryTextureTests : IDisposable
         Assert.Equal(StoryLineSettings.Preset(StoryTexturePreset.Balanced, StoryLineStyle.Stripe), old.CustomStripeLines);
     }
 
+    // MARK: - Irregularidade nos três estilos (beta.30)
+
+    [Fact]
+    public void EveryStyleAndLevelIsIrregular()
+    {
+        var o = TextureOptions;
+        foreach (var style in StoryLabels.Styles)
+        {
+            o.LineStyle = style;
+            foreach (var level in new[] { StoryTexturePreset.Subtle, StoryTexturePreset.Balanced, StoryTexturePreset.Intense, StoryTexturePreset.Custom })
+            {
+                o.TexturePreset = level;
+                var p = StoryParams.Sample(o, 9);
+                Assert.True(p.LineIrregularity >= 0.2, $"{style} {level}");
+                Assert.NotEqual(0UL, p.LineSeed);
+            }
+            var cl = o.CustomLines; cl.Irregularity = 0; o.CustomLines = cl;
+            Near(0.2, StoryParams.Sample(o, 9).LineIrregularity, 1e-9);
+        }
+    }
+
+    [Fact]
+    public void RegularLinesSavedByOlderVersionsOpenIrregular()
+    {
+        var o = Decode("""{"texturePreset":"custom","linesEnabled":true,"lineStyle":"stripe","customInkLines":{"opacityPercent":44,"irregularity":0},"customStripeLines":{"opacityPercent":70,"irregularity":0},"customToneLines":{"irregularity":35}}""");
+        Assert.Equal(60, o.CustomInkLines.Irregularity);
+        Assert.Equal(60, o.CustomStripeLines.Irregularity);
+        Assert.Equal(35, o.CustomToneLines.Irregularity);
+        Assert.Equal(44, o.CustomInkLines.OpacityPercent);
+        Assert.Equal(70, o.CustomStripeLines.OpacityPercent);
+    }
+
+    [Fact]
+    public void InkAndStripeIrregularityBreaksTheLinesAndSeedChangesTheDrawing()
+    {
+        const int W = 240, H = 240;
+        foreach (var style in new[] { StoryLineStyle.Ink, StoryLineStyle.Stripe })
+        foreach (var direction in new[] { StoryLineDirection.Backslash, StoryLineDirection.Slash, StoryLineDirection.Cross })
+        {
+            byte[] Render(double irregularity, ulong seed = 42)
+            {
+                var px = Coloured(W, H, 128, 128, 128);
+                var p = style == StoryLineStyle.Ink ? LinesParams(direction) : StripeParams(direction, 0.136);
+                p.LineIrregularity = irregularity;
+                p.LineSeed = seed;
+                StoryTextureEffects.ApplyLines(px, W, H, p);
+                return px;
+            }
+            int Marked(byte[] px) => Enumerable.Range(0, W * H).Count(i => Math.Abs(px[i * 4 + 1] - 128) > 10);
+            var regular = Render(0);
+            var irregular = Render(0.6);
+            Assert.True(Marked(irregular) < Marked(regular) * (direction == StoryLineDirection.Cross ? 1 : 0.95), $"há falhas: {style} {direction}");
+            Assert.True(Marked(irregular) > Marked(regular) / 3, $"as linhas continuam lá: {style} {direction}");
+            Assert.Equal(irregular, Render(0.6));
+            Assert.NotEqual(Render(0.6, 1), Render(0.6, 2));
+            Assert.Equal(Render(0, 1), Render(0, 2));
+        }
+    }
+
+    [Fact]
+    public void IrregularStripesVaryInWidthButKeepNeutralColourAndBrightness()
+    {
+        var widths = new HashSet<int>();
+        for (var i = -50; i < 50; i++)
+        {
+            var w = StoryTextureEffects.StripeEdge(i + 1, 0.6, 5) - StoryTextureEffects.StripeEdge(i, 0.6, 5);
+            Assert.True(w > 0.69 && w < 1.31);
+            widths.Add((int)(w * 20));
+        }
+        Assert.True(widths.Count > 5);
+        const int W = 240, H = 240;
+        var px = Coloured(W, H, 150, 120, 90);
+        var p = StripeParams(StoryLineDirection.Cross);
+        p.LineIrregularity = 0.6;
+        p.LineSeed = 7;
+        StoryTextureEffects.ApplyLines(px, W, H, p);
+        for (var i = 0; i < W * H; i++)
+        {
+            Assert.Equal(30, px[i * 4] - px[i * 4 + 1]);
+            Assert.Equal(30, px[i * 4 + 1] - px[i * 4 + 2]);
+        }
+        Near(120, Mean(px, W * H), 1.5, "o brilho geral não muda");
+        foreach (byte v in new byte[] { 0, 255 })
+        {
+            var flat = Coloured(60, 60, v, v, v);
+            var before = (byte[])flat.Clone();
+            StoryTextureEffects.ApplyLines(flat, 60, 60, p);
+            Assert.Equal(before, flat);
+        }
+    }
+
     [Fact]
     public void BackslashRunsTopLeftToBottomRightAndSlashTheOtherWay()
     {
