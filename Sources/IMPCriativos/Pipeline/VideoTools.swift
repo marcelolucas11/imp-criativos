@@ -99,6 +99,9 @@ enum VideoTools {
                     group.wait()
                     if running.isStopped {
                         cont.resume(throwing: CancellationError())
+                    } else if p.terminationReason == .uncaughtSignal, p.terminationStatus == SIGKILL, errors.data.isEmpty {
+                        // morto antes de escrever qualquer coisa: é o bloqueio do macOS a programas de apps sem notarização
+                        cont.resume(throwing: VideoFailure("O macOS não deixou o \(tool) abrir. Vá em Ajustes do Sistema → Privacidade e Segurança, clique em Abrir Mesmo Assim e tente de novo."))
                     } else if p.terminationStatus != 0 {
                         cont.resume(throwing: VideoFailure(explain(String(decoding: errors.data, as: UTF8.self))))
                     } else {
