@@ -77,7 +77,7 @@ public sealed class CustomAxisStore
         Persist();
         int n;
         lock (_lock) n = _axes.Count;
-        if (n > 0) AppLog.Info(LogCategory.Clientes, $"{n} eixos personalizados dos clientes foram para \"Meus eixos\".");
+        if (n > 0) AppLog.Info(LogCategory.Clientes, $"{n} eixos personalizados dos conjuntos foram para \"Meus eixos\".");
     }
 
     /// <summary>Guarda na biblioteca os eixos personalizados de uma lista (chamado ao salvar um cliente).</summary>

@@ -123,7 +123,7 @@ struct JobDetailView: View {
                 Label(snap.line, systemImage: snap.inSafeMode ? "shield.lefthalf.filled" : "speedometer")
                     .font(.caption)
                     .foregroundStyle(snap.inSafeMode ? Brand.warning : .secondary)
-                    .help("Configurações → Velocidade. A velocidade só muda quantos pedidos vão juntos; a qualidade não muda.")
+                    .help("Configurações → Desempenho. A velocidade só muda quantos pedidos vão juntos; a qualidade não muda.")
             }
 
             failureSummary(job)
@@ -131,7 +131,7 @@ struct JobDetailView: View {
             if let err = job.lastError {
                 HStack {
                     ErrorLabel(text: err)
-                    if err.contains("Chave") { Button("Configurações") { model.selection = .settings } }
+                    if err.contains("Chave") { Button("Configurar chaves") { model.openSettings(.ai) } }
                 }
             }
 
@@ -198,7 +198,7 @@ struct JobDetailView: View {
             }
         }
         .padding(20)
-        .background(Color(white: 0.09))
+        .background(Brand.bar)
     }
 
     @ViewBuilder

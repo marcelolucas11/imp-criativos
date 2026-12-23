@@ -28,9 +28,9 @@ enum AIErrorKind: String, Codable {
         case .rateLimit: return "Sua conta atingiu o limite por minuto ou a cota. Espere um pouco, diminua os pedidos simultâneos ou confira o faturamento."
         case .network: return "Confira a internet do Mac e tente de novo."
         case .timeout: return "A IA não respondeu dentro do tempo limite (servidor lento ou travado). Tente de novo ou refaça com a outra IA."
-        case .blocked: return "A IA recusou a imagem ou o pedido. Refaça com a outra IA ou deixe a instrução do cliente mais neutra."
-        case .auth: return "Confira a chave em Configurações → Chaves de API e use o botão Testar."
-        case .model: return "Confira o nome do modelo em Configurações → Modelos de IA (ou restaure os padrões)."
+        case .blocked: return "A IA recusou a imagem ou o pedido. Refaça com a outra IA ou deixe as instruções mais neutras."
+        case .auth: return "Confira a chave em Configurações → IA e chaves e use o botão Testar."
+        case .model: return "Confira o nome do modelo em Configurações → IA e chaves (ou restaure os padrões)."
         case .badRequest: return "Copie o erro no Histórico e cole na conversa com o Claude para investigar."
         case .other: return "Copie o erro no Histórico e cole na conversa com o Claude para investigar."
         }

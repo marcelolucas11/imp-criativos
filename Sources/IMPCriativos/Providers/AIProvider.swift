@@ -63,7 +63,7 @@ enum ProviderFactory {
     /// cada etapa só usa a função do seu tipo).
     static func make(_ choice: ModelChoice, config: ProviderConfig) throws -> AIProvider {
         guard let key = APIKeyStore.load(choice.provider) else {
-            throw AIError("Chave do \(choice.provider.label) não configurada. Vá em Configurações → Chaves de API.", kind: .auth)
+            throw AIError("Chave do \(choice.provider.label) não configurada. Vá em Configurações → IA e chaves.", kind: .auth)
         }
         switch choice.provider {
         case .gemini:

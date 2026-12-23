@@ -11,7 +11,7 @@ namespace IMPCriativos.App.Views;
 
 /// <summary>
 /// Novo lote (limpeza + variações) e, desde a 1.0.0-beta.20, o módulo "Limpar logo" (<c>cleanOnly</c>):
-/// a mesma tela sem as variações, para limpar anúncios pegos na Biblioteca de Anúncios.
+/// a mesma tela sem as variações. Desde a beta.31, o Limpar logo não usa os Prompts de variação.
 /// </summary>
 public sealed class NewJobView : Page
 {
@@ -19,16 +19,19 @@ public sealed class NewJobView : Page
 
     private string _name = "";
     private Guid? _clientID;
-    private string? _folder;
     private List<string> _files = new();
     private int _variations = 4;
     private bool _axisTest;
     private bool _skipClean;
     private MetaFormat? _cleanSize;
-    private ModelChoice _cleanAI = AIStage.Clean.DefaultAI().Primary;
-    private ModelChoice _variationAI = AIStage.Variation.DefaultAI().Primary;
-    private ModelChoice _analysisAI = AIStage.Analysis.DefaultAI().Primary;
-    private MetaFormat _metaFormat = MetaFormat.Feed;
+    // null = o que está em Configurações → IA e chaves
+    private ModelChoice? _cleanPick, _variationPick, _analysisPick;
+    private MetaFormat? _formatPick;
+    private ModelChoice _cleanAI => _cleanPick ?? Model.Settings.Stage(AIStage.Clean).Primary;
+    private ModelChoice _variationAI => _variationPick ?? Model.Settings.Stage(AIStage.Variation).Primary;
+    private ModelChoice _analysisAI => _analysisPick ?? Model.Settings.Stage(AIStage.Analysis).Primary;
+    private MetaFormat _metaFormat => _formatPick ?? Model.Settings.DefaultFormat;
+    private bool _advancedOpen;
     private OutputFormat _format = OutputFormat.Jpg;
     private bool _verifyText = true;
     private string? _error;
@@ -45,18 +48,27 @@ public sealed class NewJobView : Page
     /// <summary>Acima disso, o app pede confirmação antes de iniciar.</summary>
     public const int BigBatch = 60;
 
+    /// <summary>Imagens na lista (teste de fumaça).</summary>
+    public int FileCount => _files.Count;
+
+    /// <summary>Anexa imagens sem abrir a janela de arquivos (teste de fumaça).</summary>
+    public void AttachForTest(IReadOnlyCollection<string> files) => _files = ImageIntake.Add(files, _files).Files;
+
     private Button? _startButton;
+    private TextBox? _nameField;
     private ContentControl _footer = new();
     private ContentControl _interpretedArea = new();
 
     public NewJobView(bool cleanOnly)
     {
         _cleanOnly = cleanOnly;
-        var s = Model.Settings;
-        _cleanAI = s.Stage(AIStage.Clean).Primary;
-        _variationAI = s.Stage(AIStage.Variation).Primary;
-        _analysisAI = s.Stage(AIStage.Analysis).Primary;
-        _metaFormat = s.DefaultFormat;
+        PickFirstClient();
+    }
+
+    /// <summary>Sem conjunto escolhido (ou com um que foi excluído), usa o primeiro da lista.</summary>
+    private void PickFirstClient()
+    {
+        if (_cleanOnly || Model.Clients.Client(_clientID) != null) return;
         _clientID = Model.Clients.Clients.FirstOrDefault()?.Id;
         if (Client is ClientProfile c) _variations = Math.Max(1, c.DefaultVariations);
     }
@@ -64,7 +76,10 @@ public sealed class NewJobView : Page
     protected override void Attach() =>
         Subscribe(() => Model.Clients.Changed += Invalidate, () => Model.Clients.Changed -= Invalidate);
 
-    private ClientProfile? Client => Model.Clients.Client(_clientID);
+    private static readonly ClientProfile CleanLogo = ClientProfile.CleanLogo;
+
+    /// <summary>Conjunto de prompts em uso (no Limpar logo, o interno do módulo).</summary>
+    private ClientProfile? Client => _cleanOnly ? CleanLogo : Model.Clients.Client(_clientID);
     private ProviderKind CleanProvider => _cleanAI.Provider;
     private ProviderKind VariationProvider => _variationAI.Provider;
     private ProviderKind AnalysisProvider => _analysisAI.Provider;
@@ -82,7 +97,8 @@ public sealed class NewJobView : Page
 
     private bool HasInstructions => _instructionsText.Trimmed().Length > 0;
     private bool NeedsInterpretation => HasInstructions && _interpretedRaw != _instructionsText;
-    private List<string> SavedInstructions => Client?.SavedInstructions ?? new List<string>();
+    private List<string> SavedInstructions =>
+        _cleanOnly ? Model.Settings.SavedCleanInstructions : Client?.SavedInstructions ?? new List<string>();
 
     private BatchInstructions? CurrentInstructions
     {
@@ -118,17 +134,63 @@ public sealed class NewJobView : Page
 
     protected override UIElement Render()
     {
+        PickFirstClient();
         _footer = new ContentControl();
         _interpretedArea = new ContentControl();
-        var root = new StackPanel { MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
+        var root = new StackPanel();
         U.Add(root, _cleanOnly
-            ? U.Header("Limpar logo", "Só remove o logo e o nome da empresa dos anúncios (ex.: pegos na Biblioteca de Anúncios). Não cria variações.")
-            : U.Header("Novo lote", "Escolha o cliente, a pasta dos criativos e como processar."), 0);
+            ? U.Header("Limpar logo", "Tira o logo e os dados da empresa dos criativos. Não cria variações.")
+            : U.Header("Novo lote", "Coloque os criativos, escolha os prompts e o app cria as variações."), 0);
 
-        // Lote
+        U.Add(root, Kit.StepCard(1, "Criativos", null, new ImageDropArea(_files, (files, folder) =>
+        {
+            _files = files;
+            if (folder != null && _name.Trim().Length == 0 && _nameField != null) _nameField.Text = folder;
+            UpdateFooter();
+        })), 20);
+
+        if (_cleanOnly) U.Add(root, RemovalStep(), 16);
+        else
+        {
+            U.Add(root, VariationStep(), 16);
+            U.Add(root, Kit.StepCard(3, "Instruções (opcional)", "Algo que vale só para este lote. Soma com o que já está nos prompts.", InstructionsEditor()), 16);
+        }
+
+        // Saída
+        UIElement size = _cleanOnly
+            ? U.Combo(new MetaFormat?[] { null, MetaFormat.Feed, MetaFormat.Story }, _cleanSize,
+                f => f == null ? "Manter o tamanho original" : f.Value.Label(), f => { _cleanSize = f; }, 300)
+            : U.Combo(MetaFormatExt.All, _metaFormat, f => f.Label(), f => { _formatPick = f; }, 300);
+        _nameField = U.Field(_name, v => _name = v, _cleanOnly ? "Ex.: Limpeza novembro" : "Ex.: Campanha novembro");
+        U.Add(root, Kit.StepCard(_cleanOnly ? 3 : 4, "Saída", null,
+            Kit.FieldRow("Tamanho", size),
+            Kit.FieldRow("Formato", U.Segmented(new[] { OutputFormat.Jpg, OutputFormat.Png }, _format, f => f.Label(), f => { _format = f; Rerender(); })),
+            Kit.FieldRow("Nome do lote", Sized(_nameField, 300),
+                "Opcional. Em branco, o app usa a data.")), 16);
+
+        U.Add(root, Advanced(), 16);
+        if (_error != null) U.Add(root, U.Error(_error), 12);
+        UpdateFooter();
+        return Kit.PageWith(root, 920, Kit.ActionBar(_footer));
+    }
+
+    private static FrameworkElement Sized(FrameworkElement e, double w) { e.Width = w; return e; }
+
+    /// <summary>Passo 2 do Limpar logo: o que sempre sai e o que mais tirar.</summary>
+    private UIElement RemovalStep()
+    {
+        var chips = new WrapPanel();
+        foreach (var i in CleanLogo.RemoveItems) chips.Children.Add(Kit.Chip(i, Ico.Check));
+        return Kit.StepCard(2, "O que remover", "Isto sai sempre. Depois, a IA confere a imagem e refaz a limpeza uma vez se ainda sobrar marca.",
+            chips, U.V(6, U.T("Algo mais para remover? (opcional)", 13, weight: FontWeights.Medium), InstructionsEditor()));
+    }
+
+    /// <summary>Passo 2 do Novo lote: prompts, quantidade e limpeza.</summary>
+    private UIElement VariationStep()
+    {
         var clients = Model.Clients.Clients;
         var client = Client;
-        var clientRow = U.H(8,
+        var pick = U.H(8,
             U.Combo(new Guid?[] { null }.Concat(clients.Select(c => (Guid?)c.Id)), _clientID,
                 id => id == null ? "Selecione…" : clients.First(c => c.Id == id).Name,
                 id =>
@@ -136,110 +198,90 @@ public sealed class NewJobView : Page
                     _clientID = id;
                     if (Client is ClientProfile c) _variations = Math.Max(1, c.DefaultVariations);
                     Rerender();
-                }, 260),
-            U.Btn("Gerenciar clientes", () => Model.Selection = new SidebarItem.Clients()));
-        var loteRows = new List<UIElement?>
+                }, 220),
+            U.Btn("Editar prompts", EditPrompts, icon: Ico.Edit));
+        var rows = new List<UIElement?>
         {
-            U.Labeled("Nome do lote", Sized(U.Field(_name, v => _name = v, _cleanOnly ? "Ex.: Biblioteca novembro" : "Ex.: Hilux novembro"), 420)),
-            U.Labeled("Cliente", clientRow),
+            Kit.FieldRow("Prompts de variação", pick, client != null
+                ? $"Remove {client.RemoveItems.Count} itens · {client.Axes.Count} ideias de variação (eixos)" : "Escolha um conjunto para continuar."),
+            client?.HasPlaceholderTerms == true
+                ? U.Warning("Este conjunto ainda tem os nomes de exemplo (\"Minha Bet\", @minhabet). Clique em Editar prompts e troque pelos nomes reais.") : null,
+            U.Divider(),
+            Kit.FieldRow("Modo", U.Segmented(new[] { false, true }, _axisTest, t => t ? "Teste de eixos" : "Normal", t => { _axisTest = t; Rerender(); }),
+                _axisTest ? $"Cada criativo passa por todos os {AxesCount} eixos do conjunto, na ordem da lista." : "Cada criativo ganha a quantidade de variações que você escolher."),
         };
-        if (client != null)
-        {
-            loteRows.Add(U.Caption($"Remove {client.RemoveItems.Count} itens · {client.Axes.Count} eixos de variação"));
-            if (client.HasPlaceholderTerms)
-                loteRows.Add(U.H(8, U.Warning("Este cliente ainda tem os nomes de exemplo (\"Minha Bet\", @minhabet). Troque pelos nomes reais para a limpeza saber o que remover."),
-                    U.Btn("Editar cliente", () => Model.Selection = new SidebarItem.Clients())));
-        }
-        U.Add(root, U.Section("Lote", loteRows.ToArray()), 18);
-
-        // Criativos
-        var folderInfo = U.V(2, U.T(_folder != null ? Path.GetFileName(_folder) : "Nenhuma pasta escolhida"),
-            _folder != null ? U.Caption(_folder) : null);
-        var crRows = new List<UIElement?> { U.Row(new UIElement[] { folderInfo }, new UIElement[] { U.Btn("Escolher pasta…", PickFolder) }) };
-        if (_folder != null)
-            crRows.Add(U.T(_files.Count == 0 ? "Nenhuma imagem (JPG, PNG, WEBP, HEIC) encontrada nessa pasta." : $"{_files.Count} imagens encontradas",
-                12.5, color: _files.Count == 0 ? Brand.Warning : Brand.Secondary));
-        U.Add(root, U.Section("Criativos", crRows.ToArray()), 12);
-
-        if (_cleanOnly)
-        {
-            U.Add(root, U.Section("Limpeza",
-                U.Labeled("IA da limpeza", ModelMenu.Create(ModelRole.Image, _cleanAI, c => { if (c != null) { _cleanAI = c; Rerender(); } })),
-                U.Labeled("IA das checagens", ModelMenu.Create(ModelRole.Text, _analysisAI, c => { if (c != null) { _analysisAI = c; Rerender(); } })),
-                U.Caption("Remove o que está na lista do cliente (logo, nome, @, site…) mais o que você pedir abaixo. Depois, a checagem lê a imagem limpa e, se ainda sobrar marca, refaz a limpeza sozinha uma vez.")), 12);
-        }
+        if (!_axisTest)
+            rows.Add(Kit.FieldRow("Variações por criativo", Kit.Counter(_variations, 1, 10, v => { _variations = v; Rerender(); })));
         else
-        {
-            var rows = new List<UIElement?>
-            {
-                U.Labeled("Modo do lote", U.Segmented(new[] { false, true }, _axisTest, t => t ? "Teste de eixos" : "Normal", t => { _axisTest = t; Rerender(); })),
-            };
-            if (!_axisTest)
-            {
-                rows.Add(U.Labeled($"Variações por criativo: {_variations}", U.H(6,
-                    U.Btn("−", () => { _variations = Math.Max(1, _variations - 1); Rerender(); }),
-                    U.Btn("+", () => { _variations = Math.Min(10, _variations + 1); Rerender(); }))));
-            }
-            else
-            {
-                rows.Add(U.V(4,
-                    U.T($"Cada criativo passa por todos os {AxesCount} eixos do cliente, na ordem da lista (sem rodízio), com uma limpeza só."),
-                    U.T(_files.Count == 1
-                            ? $"1 imagem → {AxesCount} variações. Na revisão e na exportação cada variação leva o número e o nome do eixo, para comparar."
-                            : $"{_files.Count} imagens → {TotalVariations} variações. Para comparar os eixos, o ideal é usar 1 imagem.",
-                        11.5, color: _files.Count > 1 ? Brand.Warning : Brand.Secondary),
-                    U.Caption("Para escolher os eixos testados, marque-os em Clientes → Eixos de variação (Catálogo do app ou Meus eixos).")));
-            }
-            var cleanToggle = U.V(4, U.Toggle("Limpar logo e nome antes das variações", !_skipClean, v => { _skipClean = !v; Rerender(); }));
-            if (_skipClean)
-                cleanToggle.Children.Add(U.T("Limpeza desligada: as imagens da pasta já vêm limpas e vão direto para as variações, sem custo de limpeza. A checagem ainda lê cada imagem; se achar marca, só avisa na revisão (dá para usar Refazer na limpeza daquela imagem).",
-                    11.5, color: Brand.Warning));
-            rows.Add(cleanToggle);
-            if (Cleaning)
-                rows.Add(U.Labeled("IA da limpeza", ModelMenu.Create(ModelRole.Image, _cleanAI, c => { if (c != null) { _cleanAI = c; Rerender(); } })));
-            rows.Add(U.Labeled("IA das variações", ModelMenu.Create(ModelRole.Image, _variationAI, c => { if (c != null) { _variationAI = c; Rerender(); } })));
-            rows.Add(U.Labeled("IA das checagens", ModelMenu.Create(ModelRole.Text, _analysisAI, c => { if (c != null) { _analysisAI = c; Rerender(); } })));
-            rows.Add(U.Toggle("Conferir o texto de cada variação", _verifyText, v => { _verifyText = v; UpdateFooter(); }));
-            U.Add(root, U.Section("Processamento", rows.ToArray()), 12);
-        }
-
-        U.Add(root, InstructionsSection(), 12);
-
-        // Saída
-        UIElement size = _cleanOnly
-            ? U.Combo(new MetaFormat?[] { null, MetaFormat.Feed, MetaFormat.Story }, _cleanSize,
-                f => f == null ? "Manter o tamanho original" : f.Value.Label(), f => { _cleanSize = f; }, 320)
-            : U.Combo(MetaFormatExt.All, _metaFormat, f => f.Label(), f => { _metaFormat = f; }, 320);
-        U.Add(root, U.Section("Saída",
-            U.Labeled("Tamanho", size),
-            U.Labeled("Formato", U.Segmented(new[] { OutputFormat.Jpg, OutputFormat.Png }, _format, f => f.Label(), f => { _format = f; Rerender(); }))), 12);
-
-        U.Add(root, _footer, 18);
-        U.Add(root, U.Caption("Valores estimados com a tabela de preços das Configurações. O custo real é cobrado pelo Google/OpenAI na sua conta."), 8);
-        if (_error != null) U.Add(root, U.Error(_error), 8);
-        UpdateFooter();
-        return U.Scroll(root);
+            rows.Add(U.Caption(_files.Count <= 1
+                    ? $"1 imagem → {AxesCount} variações. Na revisão e no arquivo final, cada uma leva o número e o nome do eixo, para comparar."
+                    : $"{_files.Count} imagens → {TotalVariations} variações. Para comparar os eixos, o ideal é usar 1 imagem.",
+                _files.Count > 1 ? Brand.Warning : Brand.Secondary));
+        rows.Add(U.Divider());
+        rows.Add(Kit.FieldRow("Limpar logo e nome antes das variações",
+            Kit.Switch("Limpar logo e nome antes das variações", !_skipClean, v => { _skipClean = !v; Rerender(); }),
+            _skipClean
+                ? "Desligado: as imagens já vêm limpas e vão direto para as variações, sem custo de limpeza. Se a checagem achar marca, só avisa na revisão."
+                : "Ligado: tira o logo e os dados da empresa antes de criar as variações."));
+        return Kit.StepCard(2, "Variações", null, rows.ToArray());
     }
 
-    private static FrameworkElement Sized(FrameworkElement e, double w) { e.Width = w; return e; }
+    private UIElement Advanced()
+    {
+        var rows = new List<UIElement?>();
+        if (Cleaning)
+            rows.Add(Kit.FieldRow("IA da limpeza", ModelMenu.Create(ModelRole.Image, _cleanAI, c => { if (c != null) { _cleanPick = c; Rerender(); } })));
+        if (!_cleanOnly)
+            rows.Add(Kit.FieldRow("IA das variações", ModelMenu.Create(ModelRole.Image, _variationAI, c => { if (c != null) { _variationPick = c; Rerender(); } })));
+        rows.Add(Kit.FieldRow("IA das checagens", ModelMenu.Create(ModelRole.Text, _analysisAI, c => { if (c != null) { _analysisPick = c; Rerender(); } })));
+        if (!_cleanOnly)
+            rows.Add(Kit.FieldRow("Conferir o texto de cada variação", Kit.Switch("Conferir o texto de cada variação", _verifyText, v => { _verifyText = v; UpdateFooter(); }),
+                "Avisa na revisão quando o texto sai diferente do original."));
+        var summary = _cleanOnly
+            ? $"Limpeza: {_cleanAI.Model} · Checagem: {_analysisAI.Model}"
+            : $"Variações: {_variationAI.Model} · Limpeza: {(Cleaning ? _cleanAI.Model : "desligada")} · Checagem: {_analysisAI.Model}";
+        return Kit.AdvancedCard("Opções avançadas", summary, _advancedOpen, v => { _advancedOpen = v; Rerender(); }, rows.ToArray());
+    }
+
+    /// <summary>Abre a janela Prompts de variação (até a beta.30 era a aba Clientes).</summary>
+    private void EditPrompts()
+    {
+        var w = new PromptsWindow(_clientID) { Owner = Window.GetWindow(this) };
+        w.ShowDialog();
+        if (w.Selected != _clientID)
+        {
+            _clientID = w.Selected;
+            if (Client is ClientProfile c) _variations = Math.Max(1, c.DefaultVariations);
+        }
+        Rerender();
+    }
 
     /// <summary>Estimativa e botão de iniciar (atualizados sem redesenhar a tela, para não perder o que está sendo digitado).</summary>
     private void UpdateFooter()
     {
         var est = Estimate;
-        var left = U.V(4,
-            U.Caption("Estimativa"),
-            U.T(est.Usd.Usd(), 26, weight: FontWeights.SemiBold),
-            U.Caption($"{est.ImageCalls} imagens geradas · {est.AnalysisCalls} checagens" + (Model.Settings.PlanningEnabled ? $" · {_files.Count} planejamentos" : "")),
-            _files.Count > 0 ? U.Caption($"Tempo: {TimeLabel}" + (Model.Settings.FastMode ? " · modo rápido com segurança" : " · velocidade original")) : null);
+        var price = U.T(est.Usd.Usd(), 22, weight: FontWeights.SemiBold);
+        var label = U.T(_files.Count == 0 ? "custo estimado" : $"custo estimado · {TimeLabel}", 13, color: Brand.Secondary);
+        label.VerticalAlignment = VerticalAlignment.Bottom;
+        label.Margin = new Thickness(0, 0, 0, 4);
+        var left = U.V(2, U.H(8, price, label),
+            U.Caption($"{est.ImageCalls} imagens geradas · {est.AnalysisCalls} checagens" + (Model.Settings.PlanningEnabled ? $" · {_files.Count} planejamentos" : "")));
+        left.ToolTip = "Estimativa com a tabela de preços de Configurações → IA e chaves. O custo real é cobrado pelo Google ou pela OpenAI na sua conta.";
         var right = new List<UIElement>();
         if (MissingKey is ProviderKind k)
-            right.Add(U.V(4, U.Warning($"Falta a chave do {k.Label()}"), U.Btn("Configurar chave", () => Model.Selection = new SidebarItem.Settings())));
-        _startButton = U.Btn(NeedsInterpretation ? "🔍  Interpretar instruções" : (_cleanOnly ? "▶  Iniciar limpeza" : "▶  Iniciar lote"), OnStart,
-            primary: true, enabled: Client != null && _files.Count > 0 && MissingKey == null && !_interpreting);
-        _startButton.Padding = new Thickness(18, 8, 18, 8);
+            right.Add(U.Btn($"Configurar chave do {k.Label()}", () => Model.Selection = new SidebarItem.Settings(SettingsTab.Ai), icon: Ico.Key));
+        else if (_files.Count == 0 || Client == null)
+        {
+            var t = U.T(_files.Count == 0 ? "Coloque os criativos para começar" : "Escolha os prompts de variação", color: Brand.Secondary);
+            t.VerticalAlignment = VerticalAlignment.Center;
+            right.Add(t);
+        }
+        _startButton = U.Btn(NeedsInterpretation ? "Interpretar instruções" : (_cleanOnly ? "Iniciar limpeza" : "Iniciar lote"), OnStart,
+            primary: true, enabled: Client != null && _files.Count > 0 && MissingKey == null && !_interpreting,
+            icon: NeedsInterpretation ? Ico.Search : Ico.Play);
+        _startButton.Padding = new Thickness(18, 9, 18, 9);
         right.Add(_startButton);
-        _footer.Content = U.Card(U.Row(new UIElement[] { left }, right, 20));
+        _footer.Content = U.Row(new UIElement[] { left }, right, 16);
     }
 
     private void OnStart()
@@ -255,46 +297,45 @@ public sealed class NewJobView : Page
         StartJob();
     }
 
-    private void PickFolder()
-    {
-        var f = Pickers.Folder("Pasta com os criativos");
-        if (f == null) return;
-        _folder = f;
-        _files = Paths.ListImages(f);
-        if (_name.Length == 0) _name = Path.GetFileName(f);
-        Rerender();
-    }
-
     private void StartJob()
     {
-        if (Client is not ClientProfile client || _folder is not string folder) return;
+        if (Client is not ClientProfile client || _files.Count == 0) return;
         _error = null;
-        var jobName = _name.Trim().Length == 0
-            ? $"{client.Name}{(_cleanOnly ? " limpeza" : (_axisTest ? " teste de eixos" : ""))} {Short(DateTime.UtcNow)}"
-            : _name;
         var axisTest = !_cleanOnly && _axisTest;
+        var auto = _cleanOnly ? "Limpeza" : (axisTest ? $"{client.Name} teste de eixos" : client.Name);
+        var jobName = _name.Trim().Length == 0 ? $"{auto} {Short(DateTime.UtcNow)}" : _name.Trim();
+        var folder = Path.GetDirectoryName(Path.GetFullPath(_files[0])) ?? "";
         try
         {
             var job = Model.Jobs.CreateJob(jobName, client, folder, _files, _variations, CleanProvider, VariationProvider, AnalysisProvider,
                 SizeMode, _format, _verifyText && !_cleanOnly, CurrentInstructions, axisTest, _cleanOnly, !_cleanOnly && _skipClean);
-            AppLog.Info(LogCategory.Lote, $"Lote criado: {_files.Count} criativos de {Path.GetFileName(folder)}.",
-                details: $"Cliente: {client.Name} · {(_cleanOnly ? "só limpeza (módulo Limpar logo)" : (axisTest ? $"teste de eixos: {job.VariationsPerItem} eixos por criativo" : $"{_variations} variações"))} · {(Cleaning ? "limpeza ligada" : "limpeza desligada (imagens já limpas)")} · {SizeMode.Label} {_format.Label()}"
-                         + (_cleanOnly ? "" : $" · checagem de texto: {(_verifyText ? "sim" : "não")}")
-                         + (job.Instructions is BatchInstructions ins ? $"\nInstruções: {ins.Raw}\n{ins.Summary}" : ""),
+            var info = new List<string>();
+            if (_cleanOnly) info.Add("Só limpeza (módulo Limpar logo)");
+            else
+            {
+                info.Add($"Prompts: {client.Name}");
+                info.Add(axisTest ? $"teste de eixos: {job.VariationsPerItem} eixos por criativo" : $"{_variations} variações");
+                info.Add($"checagem de texto: {(_verifyText ? "sim" : "não")}");
+            }
+            info.Add(Cleaning ? "limpeza ligada" : "limpeza desligada (imagens já limpas)");
+            info.Add($"{SizeMode.Label} {_format.Label()}");
+            AppLog.Info(LogCategory.Lote, $"Lote criado: {_files.Count} criativos.",
+                details: string.Join(" · ", info) + (job.Instructions is BatchInstructions ins ? $"\nInstruções: {ins.Raw}\n{ins.Summary}" : ""),
                 jobID: job.Id, jobName: job.Name);
             // a escolha do lote vira a principal de cada etapa (a reserva continua a de Configurações)
-            if (Cleaning) Model.Settings.AdoptForBatch(_cleanAI, AIStage.Clean);
+            if (Cleaning && _cleanPick != null) Model.Settings.AdoptForBatch(_cleanPick, AIStage.Clean);
             if (!_cleanOnly)
             {
-                Model.Settings.AdoptForBatch(_variationAI, AIStage.Variation);
-                Model.Settings.DefaultFormat = _metaFormat;
+                if (_variationPick != null) Model.Settings.AdoptForBatch(_variationPick, AIStage.Variation);
+                if (_formatPick is MetaFormat f) Model.Settings.DefaultFormat = f;
             }
-            Model.Settings.AdoptForBatch(_analysisAI, AIStage.Analysis);
+            if (_analysisPick != null) Model.Settings.AdoptForBatch(_analysisPick, AIStage.Analysis);
             Model.Runner.Start(job.Id);
             // limpa o formulário para o próximo lote
-            _folder = null;
             _files = new List<string>();
             _name = "";
+            _cleanPick = _variationPick = _analysisPick = null;
+            _formatPick = null;
             ClearInstructions();
             Model.Selection = new SidebarItem.JobItem(job.Id);
         }
@@ -308,16 +349,17 @@ public sealed class NewJobView : Page
 
     // MARK: Instruções do lote
 
-    private UIElement InstructionsSection()
+    private UIElement InstructionsEditor()
     {
         var box = U.Field(_instructionsText, v =>
             {
                 _instructionsText = v;
+                UpdateInstructionButtons();
                 UpdateInterpreted();
                 UpdateFooter();
             },
             _cleanOnly ? "Ex.: tirar também o nome Aviator e o selo do canto"
-                       : "Ex.: tirar todo nome Aviator, tirar o nome X, adicionar o nome Y no topo, criar ângulos bem diferentes e variados",
+                       : "Ex.: tirar todo nome Aviator, adicionar o nome Y no topo, criar ângulos bem diferentes",
             multiline: true, minHeight: 70);
         box.MaxHeight = 140;
 
@@ -348,20 +390,23 @@ public sealed class NewJobView : Page
             }
             m.IsOpen = true;
         };
-        var saveBtn = U.Btn("Salvar no cliente", SaveToClient, tooltip: "Guarda este texto no perfil do cliente para usar em outros lotes",
-            enabled: Client != null && HasInstructions && !saved.Contains(_instructionsText.Trimmed()));
-        var actions = U.Row(new UIElement[]
-        {
-            U.Btn("🔍  Interpretar", Interpret, enabled: HasInstructions && !_interpreting),
-            _interpreting ? U.Caption("Lendo as instruções…") : null!,
-        }.Where(x => x != null), new UIElement[] { savedMenu, saveBtn });
+        _saveButton = U.Btn("Salvar para usar depois", SaveInstructions, tooltip: "Guarda este texto para usar em outros lotes");
+        _interpretButton = U.Btn("Interpretar", Interpret, icon: Ico.Search, tooltip: "A IA lê o texto e separa o que é para remover, alterar ou variar");
+        UpdateInstructionButtons();
+        var actions = U.Row(new UIElement?[] { _interpretButton, _interpreting ? U.Caption("Lendo as instruções…") : null },
+            new UIElement?[] { saved.Count > 0 ? savedMenu : null, _saveButton });
 
         UpdateInterpreted();
-        var card = U.V(8, box, actions, _interpretedArea);
-        var footer = U.Caption(_cleanOnly
-            ? "Valem só para esta limpeza, somadas à lista do cliente. O que for para remover entra na limpeza e na checagem."
-            : "Valem só para este lote, somadas ao perfil do cliente. O que for para remover entra na limpeza e nas checagens; alterações de texto viram o texto esperado das variações; o resto orienta as variações.");
-        return U.V(8, U.T("Instruções para este lote (opcional)", 13, bold: true, color: Brand.Secondary), U.Card(card, 14), footer);
+        return U.V(10, box, actions, _interpretedArea);
+    }
+
+    private Button? _saveButton, _interpretButton;
+
+    private void UpdateInstructionButtons()
+    {
+        if (_interpretButton != null) _interpretButton.IsEnabled = HasInstructions && !_interpreting;
+        if (_saveButton != null)
+            _saveButton.IsEnabled = Client != null && HasInstructions && !SavedInstructions.Contains(_instructionsText.Trimmed());
     }
 
     private void UpdateInterpreted()
@@ -417,8 +462,10 @@ public sealed class NewJobView : Page
         catch (Exception e)
         {
             if (_instructionsText != raw) return;
-            Apply(new BatchInstructions { Raw = raw.Trimmed(), Direction = raw.Trimmed() });
-            _interpretNote = $"Não consegui interpretar ({e.Message}). Coloquei tudo em Direção das variações; ajuste os campos se precisar.";
+            Apply(_cleanOnly
+                ? new BatchInstructions { Raw = raw.Trimmed(), RemoveItems = new List<string> { raw.Trimmed() } }
+                : new BatchInstructions { Raw = raw.Trimmed(), Direction = raw.Trimmed() });
+            _interpretNote = $"Não consegui interpretar ({e.Message}). Coloquei tudo em {(_cleanOnly ? "Remover também" : "Direção das variações")}; ajuste os campos se precisar.";
             _interpretedRaw = raw;
             AppLog.Warning(LogCategory.Lote, "Não foi possível interpretar as instruções do lote.",
                 details: string.Join("\n\n", new[] { raw.Trimmed(), e.Message, e.AiDetails() }.Where(x => x != null)));
@@ -440,24 +487,23 @@ public sealed class NewJobView : Page
         _directionText = "";
     }
 
-    private void SaveToClient()
+    private void SaveInstructions()
     {
-        if (Client is not ClientProfile c) return;
         var t = _instructionsText.Trimmed();
-        var list = c.SavedInstructions ?? new List<string>();
-        list.RemoveAll(x => x == t);
-        list.Insert(0, t);
-        c.SavedInstructions = list.Take(20).ToList();
-        Model.Clients.Save(c);
-        AppLog.Info(LogCategory.Clientes, $"Instrução de lote salva no cliente {c.Name}.", details: t);
-        Rerender();
+        Store(new[] { t }.Concat(SavedInstructions.Where(x => x != t)).Take(20).ToList());
+        AppLog.Info(LogCategory.Clientes, _cleanOnly ? "Instrução salva em Limpar logo." : $"Instrução de lote salva no conjunto {Client?.Name}.", details: t);
     }
 
-    private void DeleteSaved(string t)
+    private void DeleteSaved(string t) => Store(SavedInstructions.Where(x => x != t).ToList());
+
+    private void Store(List<string> list)
     {
-        if (Client is not ClientProfile c) return;
-        c.SavedInstructions = (c.SavedInstructions ?? new List<string>()).Where(x => x != t).ToList();
-        Model.Clients.Save(c);
+        if (_cleanOnly) Model.Settings.SavedCleanInstructions = list;
+        else if (Client is ClientProfile c)
+        {
+            c.SavedInstructions = list;
+            Model.Clients.Save(c);
+        }
         Rerender();
     }
 }

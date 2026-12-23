@@ -73,7 +73,10 @@ windows/
 | `Views/HomeView.swift` | `App/Views/HomeView.cs` | |
 | `Views/NewJobView.swift` | `App/Views/NewJobView.cs` | inclui Limpar logo |
 | `Views/JobDetailView.swift` | `App/Views/JobDetailView.cs` | revisão, Ver grande com comparar |
-| `Views/ClientsView.swift` + `AxisPickers.swift` | `App/Views/ClientsView.cs` (com Catálogo e Meus eixos) | |
+| `Views/PromptsView.swift` + `AxisPickers.swift` | `App/Views/PromptsView.cs` (com Catálogo e Meus eixos) | janela aberta em Novo lote |
+| `Views/DesignKit.swift` | `App/UI/Kit.cs` | peças do visual novo (beta.31) |
+| `Views/HowToView.swift` + `Models/HelpGuide.swift` | `App/Views/SettingsView.cs` + `Core/Models/HelpGuide.cs` | textos iguais (paridade) |
+| `Pipeline/ImageIntake.swift` | `Core/Pipeline/ImageIntake.cs` | arrastar e anexar |
 | `Views/StoryOptimizerView.swift` | `App/Views/StoryOptimizerView.cs` | |
 | `Views/StoryInspectorView.swift` | `App/Views/StoryInspectorWindow.cs` | zoom sem suavização (NearestNeighbor, pixel real da tela) |
 | `Views/LogsView.swift` | `App/Views/LogsView.cs` | |
@@ -125,7 +128,7 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 - [x] Testes de `SpeedPolicy` e `BoundedParallel` portados
 - [x] Paridade dos prompts com o Mac (fixture)
 
-### Fase 4 — Otimizador em Lote
+### Fase 4 — Camuflador (antes, Otimizador em Lote)
 - [x] `StoryOptimizerParams` (SplitMix64, sorteio, presets, migrações da beta.26, nomes, versões, cor dominante)
 - [x] beta.30: linhas irregulares nos três estilos (`InkIrregularLayer`, `InkLevelLUTs`, `StripeEdge`, `StripeCursor`, `IrregularityRange`, `AlwaysIrregular`) nos dois lados, com os mesmos testes
 - [x] beta.29: Variações Desligado (`StoryIntensity.Off`), chave Zoom (`Zoom`, desligada de fábrica), chave Limpar hash e metadados (`CleanMetadata`, `HashSeed`, `ApplyHashNudge`, `StoryMetadata`) nos dois lados, com os mesmos testes
@@ -144,8 +147,9 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 - [x] Limpar logo
 - [x] Lotes e revisão (aprovar, refazer com observação, descartar, aprovar pendentes, ver grande, comparar)
 - [x] Baixar aprovados
-- [x] Clientes (O que remover, eixos, Rodízio, Catálogo, Meus eixos, importar/exportar)
-- [x] Otimizador em Lote
+- [x] beta.31: interface nova, Camuflador, Prompts de variação dentro de Novo lote, arrastar e anexar, Configurações em abas e Como usar
+- [x] Prompts de variação, antes Clientes (O que remover, eixos, Rodízio, Catálogo, Meus eixos, importar/exportar)
+- [x] Camuflador
 - [x] Inspecionar Antes / Depois
 - [x] Histórico
 - [x] Configurações (chaves, modelos, avisos, velocidade, segundo plano, iniciar com o Windows, atualizações)

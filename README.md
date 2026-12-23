@@ -23,18 +23,18 @@ O IMP Criativos é feito **somente para criativos de cassino online e apostas es
 Cassino aqui é sempre **online** (jogos de celular, com personagens e símbolos em 3D), nunca cassino físico.
 Todos os prompts das IAs partem desse contexto (`Sources/IMPCriativos/Models/Niche.swift`): o mesmo jogo ou esporte e o mesmo
 personagem 3D são mantidos, nenhuma odd, multiplicador, valor, bônus ou promessa de ganho é inventado, e os avisos
-**18+** e de **jogo responsável** seguem a opção em Configurações → *Avisos do criativo* (de fábrica, o app remove; ligada, mantém).
+**18+** e de **jogo responsável** seguem a opção em Configurações → Geral → *Avisos do criativo* (de fábrica, o app remove; ligada, mantém).
 Não é um app de uso geral nem para rifas ou sorteios.
 
 ## O que faz
 
-1. **Lê uma pasta** de criativos (JPG, PNG, WEBP, HEIC).
-2. **Limpa** cada criativo: remove logo, nome da empresa, @, site, telefone, CNPJ — a lista é editável por cliente.
-   - **Limpar logo** (menu lateral): módulo só de limpeza, para anúncios pegos na Biblioteca de Anúncios. Remove o logo e o nome da empresa, confere e baixa os limpos (`cliente_criativo_limpo.jpg`), no tamanho original ou nos verticais do Meta. Não cria variações.
+1. **Recebe os criativos** arrastados ou anexados (arquivos ou uma pasta; JPG, PNG, WebP e HEIC).
+2. **Limpa** cada criativo: remove logo, nome da empresa, @, site, telefone, CNPJ — a lista é editável em cada conjunto de **Prompts de variação** (botão dentro de Novo lote).
+   - **Limpar logo** (menu lateral): módulo só de limpeza. Arraste ou anexe as imagens; o app remove o logo e os dados da empresa (e o que mais você pedir), confere e baixa os limpos (`limpar-logo_criativo_limpo.jpg`), no tamanho original ou nos verticais do Meta. Não cria variações.
    - **Limpeza desligada:** no Novo lote, desligue "Limpar logo e nome antes das variações" quando as imagens já vierem limpas; elas vão direto para as variações, sem custo de limpeza.
 3. **Confere** a limpeza e transcreve o texto do criativo.
 4. **Gera N variações** de cada um, cada uma num **eixo de variação** diferente, mantendo o texto exato. O app já vem com **50 eixos de cassino e bet** ([lista](docs/EIXOS-DE-VARIACAO.md)), usados em rodízio pelos criativos do lote: cada variação sai com cara de peça nova, sem fugir do jogo ou esporte do original.
-   - **Teste de eixos:** coloque uma imagem e o app gera uma variação para cada eixo marcado no cliente (até os 50), com o número e o nome do eixo em cada arquivo, para comparar os estilos.
+   - **Teste de eixos:** coloque uma imagem e o app gera uma variação para cada eixo marcado no conjunto (até os 50), com o número e o nome do eixo em cada arquivo, para comparar os estilos.
    - **Rápido e seguro:** as variações saem em paralelo e o app aumenta sozinho os pedidos ao mesmo tempo enquanto a IA responde bem; ao primeiro sinal de risco, volta para a velocidade original.
    - **Instruções por lote (opcional):** no Novo lote, escreva em texto livre o que quer (ex.: "tirar todo nome Aviator, adicionar o nome Y, ângulos bem variados"). O app separa em *remover*, *alterar texto* e *direção das variações*, mostra para você conferir e aplica cada parte na etapa certa.
 5. **Confere o texto** de cada variação e marca divergências.
@@ -43,7 +43,7 @@ Não é um app de uso geral nem para rifas ou sorteios.
 
 Exemplo: 50 criativos × 4 variações = **50 limpos + 200 variações**.
 
-### Otimizador em Lote (Stories 9:16) — sem IA
+### Camuflador (Stories 9:16) — sem IA
 
 Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘O; no Windows, na bandeja e em Ctrl+Shift+O). Roda **100% no computador**: sem internet, sem chave de API e sem custo.
 
@@ -72,7 +72,7 @@ Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘O
 2. Arraste o **IMP Criativos** para **Aplicativos**.
 3. Na primeira vez: **clique direito no app → Abrir → Abrir**.
    (Ou Ajustes do Sistema → Privacidade e Segurança → "Abrir Mesmo Assim".)
-4. Em **Configurações → Chaves de API**, cole sua chave do Gemini e/ou da OpenAI.
+4. Em **Configurações → IA e chaves**, cole sua chave do Gemini e/ou da OpenAI.
 
 Requisitos: macOS 14 (Sonoma) ou superior, Mac com Apple Silicon (M1 em diante).
 
@@ -81,9 +81,11 @@ Requisitos: macOS 14 (Sonoma) ou superior, Mac com Apple Silicon (M1 em diante).
 1. Clique em **Baixar para Windows** acima (ou baixe o `IMP-Criativos-Setup-<versão>-windows-x64.exe` de qualquer versão em [Releases](../../releases)).
 2. Abra o instalador. Ele instala só para o seu usuário, sem pedir administrador.
 3. Se aparecer **"O Windows protegeu o computador"**, clique em **Mais informações → Executar assim mesmo** (o app não é assinado).
-4. Em **Configurações → Chaves de API**, cole sua chave do Gemini e/ou da OpenAI.
+4. Em **Configurações → IA e chaves**, cole sua chave do Gemini e/ou da OpenAI.
 
 Requisitos: Windows 10 (versão 2004 ou mais nova) ou Windows 11, 64 bits.
+
+O tutorial também está dentro do app, em **Configurações → Como usar**.
 
 Guia completo (inclui HEIC e a leitura de texto local no Windows): [docs/INSTALACAO.md](docs/INSTALACAO.md)
 
@@ -91,12 +93,12 @@ Guia completo (inclui HEIC e a leitura de texto local no Windows): [docs/INSTALA
 
 Dentro do app, nas duas versões: **Configurações → Atualizações → Buscar atualização → Instalar e reiniciar**.
 O app baixa a versão nova daqui do GitHub, confere a integridade (SHA-256) e se substitui. No Windows, o instalador
-roda em silêncio, fecha o app, atualiza e abre de novo; os lotes, clientes e chaves continuam.
+roda em silêncio, fecha o app, atualiza e abre de novo; os lotes, prompts e chaves continuam.
 
 ## Privacidade
 
 - **Chaves de API**: arquivo `chaves.json` do app, legível só pela sua conta (no Mac, permissão só do usuário; no Windows, cifrado pelo DPAPI em `%LOCALAPPDATA%\IMP Criativos\chaves.json`). Nunca saem do computador (exceto para o próprio Google/OpenAI).
-- **Perfis de clientes, lotes e imagens**: no Mac, `~/Library/Application Support/IMP Criativos/`; no Windows, `%LOCALAPPDATA%\IMP Criativos\`; e as pastas que você escolher. Desinstalar no Windows não apaga essa pasta.
+- **Prompts de variação, lotes e imagens**: no Mac, `~/Library/Application Support/IMP Criativos/`; no Windows, `%LOCALAPPDATA%\IMP Criativos\`; e as pastas que você escolher. Desinstalar no Windows não apaga essa pasta.
 - **Este repositório** contém só código e prompts genéricos. Nenhum dado de cliente.
 
 ## Para desenvolvedores
@@ -105,7 +107,7 @@ Arquitetura: [docs/ARQUITETURA.md](docs/ARQUITETURA.md) · Histórico: [CHANGELO
 
 ```bash
 brew install xcodegen cmake
-scripts/build_libjpeg_turbo.sh   # libjpeg-turbo estática para o Otimizador em Lote (só na primeira vez)
+scripts/build_libjpeg_turbo.sh   # libjpeg-turbo estática para o Camuflador (só na primeira vez)
 xcodegen generate
 open IMPCriativos.xcodeproj
 ```
@@ -125,6 +127,6 @@ Publicar versão: escreva a seção no `CHANGELOG.md`, troque o número no arqui
 
 ### Créditos
 
-O Otimizador em Lote usa a [libjpeg-turbo](https://libjpeg-turbo.org) (licenças BSD e IJG). *This software is based in part on the work of the Independent JPEG Group.*
+O Camuflador usa a [libjpeg-turbo](https://libjpeg-turbo.org) (licenças BSD e IJG). *This software is based in part on the work of the Independent JPEG Group.*
 
 © 2026 Impera Services

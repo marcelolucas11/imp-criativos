@@ -15,7 +15,7 @@ namespace IMPCriativos.App;
 
 /// <summary>
 /// Teste de fumaça do CI (<c>"IMP Criativos.exe" --smoke-test pasta</c>): abre cada tela com dados de exemplo,
-/// salva uma captura PNG de cada uma, roda o Otimizador em 3 imagens geradas e confere 1080×1920, sem EXIF/GPS/XMP
+/// salva uma captura PNG de cada uma, roda o Camuflador em 3 imagens geradas e confere 1080×1920, sem EXIF/GPS/XMP
 /// e o mesmo arquivo para a mesma semente. Usa uma pasta de dados própria (não mexe nos dados de ninguém).
 /// </summary>
 public static class SmokeTest
@@ -173,9 +173,9 @@ public static class SmokeTest
         AppLog.Info(LogCategory.Sistema, "Teste de fumaça iniciado.");
         AppLog.Warning(LogCategory.Lote, "Exemplo de alerta.", jobID: job.Id, jobName: job.Name);
         AppLog.Error(LogCategory.Lote, "Exemplo de erro.", details: "detalhes técnicos de exemplo", jobID: job.Id, jobName: job.Name);
-        Ok("cliente, lote e histórico de exemplo criados");
+        Ok("prompts, lote e histórico de exemplo criados");
 
-        // Otimizador: 3 imagens, pasta de saída e preview
+        // Camuflador: 3 imagens, pasta de saída e preview
         var batch = StoryBatch.Shared;
         batch.Edit(o =>
         {
@@ -187,8 +187,9 @@ public static class SmokeTest
         Directory.CreateDirectory(outFolder);
         batch.SetOutputFolder(outFolder);
         batch.Add(images);
-        Check(batch.Items.Count == 3, $"Otimizador aceitou as 3 imagens ({batch.Items.Count})");
+        Check(batch.Items.Count == 3, $"Camuflador aceitou as 3 imagens ({batch.Items.Count})");
 
+        Check(HelpGuide.Topics.Length > 0, "tutorial carregado");
         var window = new MainWindow { Width = 1360, Height = 900, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
         window.Show();
         await Pump(800);
@@ -198,11 +199,14 @@ public static class SmokeTest
             ("01-inicio", new SidebarItem.Home()),
             ("02-novo-lote", new SidebarItem.NewJob()),
             ("03-limpar-logo", new SidebarItem.CleanOnly()),
-            ("04-otimizador-stories", new SidebarItem.StoryOptimizer()),
+            ("04-camuflador", new SidebarItem.StoryOptimizer()),
             ("05-lote", new SidebarItem.JobItem(job.Id)),
-            ("06-clientes", new SidebarItem.Clients()),
             ("07-historico", new SidebarItem.Logs()),
-            ("08-configuracoes", new SidebarItem.Settings()),
+            ("08-config-geral", new SidebarItem.Settings()),
+            ("08-config-ia", new SidebarItem.Settings(SettingsTab.Ai)),
+            ("08-config-desempenho", new SidebarItem.Settings(SettingsTab.Performance)),
+            ("08-config-atualizacoes", new SidebarItem.Settings(SettingsTab.Updates)),
+            ("08-config-como-usar", new SidebarItem.Settings(SettingsTab.Help)),
         };
         foreach (var (name, item) in screens)
         {
@@ -224,6 +228,33 @@ public static class SmokeTest
             }
         }
 
+        // Novo lote com imagens anexadas, e a janela Prompts de variação (não modal, para capturar)
+        try
+        {
+            var form = (NewJobView)MainWindow.Create(new SidebarItem.NewJob());
+            form.AttachForTest(images);
+            model.Selection = new SidebarItem.NewJob();
+            await Pump(900);
+            Capture(window, Path.Combine(shots, "02-novo-lote-com-imagens.png"));
+            Check(form.FileCount == images.Length, $"Novo lote aceitou {images.Length} imagens ({form.FileCount})");
+            model.Selection = new SidebarItem.Home();
+            await Pump(300);
+            model.Selection = new SidebarItem.NewJob();
+            await Pump(300);
+            Check(((NewJobView)MainWindow.Create(new SidebarItem.NewJob())).FileCount == images.Length, "Novo lote mantém as imagens ao trocar de aba");
+
+            var prompts = new PromptsWindow(client.Id) { Owner = window, Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual };
+            prompts.Show();
+            await Pump(900);
+            Capture(prompts, Path.Combine(shots, "06-prompts.png"));
+            prompts.Close();
+            Ok("Prompts de variação aberto e capturado");
+        }
+        catch (Exception e)
+        {
+            Fail($"novo lote e prompts: {e.Message}");
+        }
+
         // inspetor Antes / Depois (não modal, para capturar)
         try
         {
@@ -240,13 +271,13 @@ public static class SmokeTest
             Fail($"inspetor: {e.Message}");
         }
 
-        // processa o lote do Otimizador
+        // processa o lote do Camuflador
         await batch.Start();
         await WaitFor(() => !batch.Running, 120000);
-        Check(batch.DoneCount == 3, $"Otimizador processou as 3 imagens ({batch.DoneCount} prontas, {batch.FailedCount} com erro)");
+        Check(batch.DoneCount == 3, $"Camuflador processou as 3 imagens ({batch.DoneCount} prontas, {batch.FailedCount} com erro)");
         model.Selection = new SidebarItem.StoryOptimizer();
         await Pump(900);
-        Capture(window, Path.Combine(shots, "10-otimizador-pronto.png"));
+        Capture(window, Path.Combine(shots, "10-camuflador-pronto.png"));
 
         var outputs = batch.Items.Select(i => i.Output).Where(o => o != null).Cast<string>().ToList();
         foreach (var output in outputs)

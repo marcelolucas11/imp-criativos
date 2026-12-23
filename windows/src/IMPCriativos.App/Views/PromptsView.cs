@@ -9,17 +9,65 @@ using IMPCriativos.Core.Util;
 
 namespace IMPCriativos.App.Views;
 
-public sealed class ClientsView : Page
+/// <summary>
+/// 1.0.0-beta.31: janela "Prompts de variação", aberta em Novo lote (até a beta.30 era a aba Clientes).
+/// Cada conjunto continua sendo um <see cref="ClientProfile"/>, com os mesmos arquivos (.impcliente) de antes.
+/// </summary>
+public sealed class PromptsWindow : Window
 {
+    private readonly PromptsView _view;
+
+    public Guid? Selected => _view.Selected;
+
+    public PromptsWindow(Guid? selected)
+    {
+        Title = "Prompts de variação";
+        Width = 1080;
+        Height = 760;
+        MinWidth = 940;
+        MinHeight = 560;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        _view = new PromptsView(selected);
+
+        var done = U.Btn("Concluir", Close, primary: true);
+        done.VerticalAlignment = VerticalAlignment.Center;
+        var head = Kit.FieldlessRow(U.V(3, U.T("Prompts de variação", 20, weight: FontWeights.Bold),
+            U.T("Cada conjunto guarda o que remover, as ideias de variação e as instruções fixas.", 13, color: Brand.Secondary)), done);
+        head.Margin = new Thickness(20, 14, 20, 14);
+        var bar = new Border { Child = head, BorderBrush = Brand.Stroke, BorderThickness = new Thickness(0, 0, 0, 1) };
+        var dock = new DockPanel { LastChildFill = true, Background = Brand.Background };
+        DockPanel.SetDock(bar, Dock.Top);
+        dock.Children.Add(bar);
+        dock.Children.Add(_view);
+        Content = dock;
+
+        Closing += (_, e) =>
+        {
+            if (!_view.Dirty) return;
+            var r = MessageBox.Show(this, "Salvar as alterações deste conjunto?", "Prompts de variação", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (r == MessageBoxResult.Cancel) e.Cancel = true;
+            else if (r == MessageBoxResult.Yes) _view.SaveNow();
+        };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+    }
+}
+
+public sealed class PromptsView : Page
+{
+    public Guid? Selected => _selected;
+
+    public void SaveNow() { if (_draft != null) Save(_draft); }
+
     private Guid? _selected;
     private ClientProfile? _original;
     private ClientProfile? _draft;
     private TextBlock? _savedFlash;
     private Button? _saveBtn, _discardBtn;
 
-    public ClientsView()
+    public PromptsView(Guid? selected = null)
     {
-        _selected = Model.Clients.Clients.FirstOrDefault()?.Id;
+        _selected = Model.Clients.Client(selected)?.Id ?? Model.Clients.Clients.FirstOrDefault()?.Id;
     }
 
     private void Select(Guid? id)
@@ -30,7 +78,8 @@ public sealed class ClientsView : Page
         Rerender();
     }
 
-    private bool Dirty => _draft != null && _original != null && Json.Serialize(_draft) != Json.Serialize(_original);
+    /// <summary>Há alterações não salvas.</summary>
+    public bool Dirty => _draft != null && _original != null && Json.Serialize(_draft) != Json.Serialize(_original);
 
     private void UpdateButtons()
     {
@@ -65,20 +114,20 @@ public sealed class ClientsView : Page
             var id = c.Id;
             row.MouseLeftButtonUp += (_, _) =>
             {
-                if (Dirty && !Confirm("Clientes", "Há alterações não salvas neste cliente. Descartar?")) return;
+                if (Dirty && !Confirm("Prompts de variação", "Há alterações não salvas neste conjunto. Descartar?")) return;
                 Select(id);
             };
             list.Children.Add(row);
         }
         var bottom = U.H(6,
-            U.Btn("＋", () =>
+            U.Btn("Novo", () =>
             {
                 var p = ClientProfile.NewProfile();
                 Model.Clients.Save(p);
-                AppLog.Info(LogCategory.Clientes, "Novo perfil de cliente criado.");
+                AppLog.Info(LogCategory.Clientes, "Novo conjunto de prompts criado.");
                 Select(p.Id);
-            }, tooltip: "Novo cliente"),
-            U.Btn("⬇ Importar", ImportProfile, tooltip: "Importar perfil (.impcliente)"));
+            }, tooltip: "Novo conjunto de prompts", icon: Ico.Add),
+            U.Btn("Importar", ImportProfile, tooltip: "Importar um conjunto (.impcliente)", icon: Ico.Import));
         bottom.Margin = new Thickness(8);
         var left = new DockPanel { Background = Brand.HeaderBackground };
         DockPanel.SetDock(bottom, Dock.Bottom);
@@ -91,9 +140,9 @@ public sealed class ClientsView : Page
         else
         {
             var empty = U.V(10,
-                U.T("👥", 40, color: Brand.Secondary),
-                U.T("Selecione ou crie um cliente", color: Brand.Secondary),
-                U.Caption("Cada cliente guarda o que remover, os eixos de variação e instruções extras.\nOs perfis ficam só no seu computador."));
+                Kit.Icon(Ico.Edit, 36),
+                U.T("Selecione ou crie um conjunto", color: Brand.Secondary),
+                U.Caption("Os conjuntos ficam só no seu computador."));
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.VerticalAlignment = VerticalAlignment.Center;
             right = empty;
@@ -105,18 +154,18 @@ public sealed class ClientsView : Page
 
     private void ImportProfile()
     {
-        var path = Pickers.OpenFile("Importar perfil de cliente", "Perfil de cliente (*.impcliente;*.json)|*.impcliente;*.json");
+        var path = Pickers.OpenFile("Importar conjunto de prompts", "Conjunto de prompts (*.impcliente;*.json)|*.impcliente;*.json");
         if (path == null) return;
         try
         {
             var p = Model.Clients.ImportProfile(path);
-            AppLog.Info(LogCategory.Clientes, $"Perfil \"{p.Name}\" importado.", details: Path.GetFileName(path));
+            AppLog.Info(LogCategory.Clientes, $"Conjunto \"{p.Name}\" importado.", details: Path.GetFileName(path));
             Select(p.Id);
         }
         catch (Exception e)
         {
-            Alert("Clientes", $"Arquivo inválido: {e.Message}");
-            AppLog.Error(LogCategory.Clientes, $"Falha ao importar perfil: {e.Message}", details: path);
+            Alert("Prompts de variação", $"Arquivo inválido: {e.Message}");
+            AppLog.Error(LogCategory.Clientes, $"Falha ao importar conjunto: {e.Message}", details: path);
         }
     }
 
@@ -124,7 +173,7 @@ public sealed class ClientsView : Page
     {
         var form = new StackPanel { MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left };
 
-        U.Add(form, U.Section("Cliente",
+        U.Add(form, U.Section("Conjunto",
             U.Labeled("Nome", Sized(U.Field(d.Name, v => { d.Name = v; UpdateButtons(); }), 380)),
             U.Labeled($"Variações padrão por criativo: {d.DefaultVariations}", U.H(6,
                 U.Btn("−", () => { d.DefaultVariations = Math.Max(1, d.DefaultVariations - 1); Rerender(); }),
@@ -139,9 +188,9 @@ public sealed class ClientsView : Page
             f.Width = 560;
             U.Add(remove, U.H(6, f, U.Btn("−", () => { if (idx < d.RemoveItems.Count) d.RemoveItems.RemoveAt(idx); Rerender(); })), 6);
         }
-        U.Add(remove, U.Btn("＋ Adicionar item", () => { d.RemoveItems.Add(""); Rerender(); }), 8);
+        U.Add(remove, U.Btn("Adicionar item", () => { d.RemoveItems.Add(""); Rerender(); }, icon: Ico.Add), 8);
         U.Add(form, U.V(8, U.T("O que remover", 13, bold: true, color: Brand.Secondary), U.Card(remove, 14),
-            U.Caption("Seja específico: \"Nome MinhaBet\", \"@minhabet\", \"site minhabet.bet.br\", \"logo da coroa dourada no topo\". Quanto mais claro, melhor a limpeza. Os avisos 18+ e de jogo responsável seguem a opção em Configurações → Avisos do criativo (de fábrica, são removidos).")), 14);
+            U.Caption("Seja específico: \"Nome MinhaBet\", \"@minhabet\", \"site minhabet.bet.br\", \"logo da coroa dourada no topo\". Quanto mais claro, melhor a limpeza. Os avisos 18+ e de jogo responsável seguem a opção em Configurações → Geral (de fábrica, são removidos).")), 14);
 
         // Eixos
         var axes = new StackPanel();
@@ -168,15 +217,15 @@ public sealed class ClientsView : Page
         }
         var axisButtons = U.Row(new UIElement[]
         {
-            U.Btn("▦ Catálogo do app", () => { new AxisCatalogWindow(d.Axes) { Owner = Window.GetWindow(this) }.ShowDialog(); Rerender(); },
+            U.Btn("Catálogo do app", () => { new AxisCatalogWindow(d.Axes) { Owner = Window.GetWindow(this) }.ShowDialog(); Rerender(); },
                 tooltip: $"Abre os {AxisCatalog.BuiltIn.Length} eixos que vêm com o app, com família, o que muda e risco de texto"),
-            U.Btn("◫ Meus eixos", () => { new CustomAxesWindow(d.Axes, Model.CustomAxes) { Owner = Window.GetWindow(this) }.ShowDialog(); Rerender(); },
+            U.Btn("Meus eixos", () => { new CustomAxesWindow(d.Axes, Model.CustomAxes) { Owner = Window.GetWindow(this) }.ShowDialog(); Rerender(); },
                 tooltip: "Abre a biblioteca dos eixos que você criou"),
-            U.Btn("＋ Adicionar eixo", () => { d.Axes.Add(new VariationAxis("Novo eixo", "Describe how this variation should differ.")); Rerender(); }),
+            U.Btn("Adicionar eixo", () => { d.Axes.Add(new VariationAxis("Novo eixo", "Describe how this variation should differ.")); Rerender(); }),
         }, new UIElement[]
         {
             U.Btn($"Usar os {ClientProfile.DefaultAxes.Count} padrão", () => { d.Axes = ClientProfile.DefaultAxes; Rerender(); },
-                tooltip: $"Troca a lista deste cliente pelos {ClientProfile.DefaultAxes.Count} eixos do catálogo. Só vale depois de Salvar."),
+                tooltip: $"Troca a lista deste conjunto pelos {ClientProfile.DefaultAxes.Count} eixos do catálogo. Só vale depois de Salvar."),
         });
         U.Add(axes, axisButtons, 14);
         var rotation = U.Toggle("Rodízio", d.RotatesAxes, v => { d.RotatesAxes = v; Rerender(); },
@@ -190,36 +239,36 @@ public sealed class ClientsView : Page
         var extra = U.Field(d.ExtraInstructions, v => { d.ExtraInstructions = v; UpdateButtons(); },
             "Ex.: nunca mudar as odds nem o valor do bônus; manter o mascote do jogo", multiline: true, minHeight: 60);
         U.Add(form, U.V(8, U.T("Instruções extras", 13, bold: true, color: Brand.Secondary), U.Card(extra, 14),
-            U.Caption("Vão junto em todas as etapas deste cliente.")), 14);
+            U.Caption("Vão junto em todas as etapas dos lotes que usam este conjunto.")), 14);
 
         // barra de baixo
         _savedFlash = U.T("Salvo", color: Brand.Success);
         _savedFlash.Visibility = Visibility.Collapsed;
-        _discardBtn = U.Btn("Descartar alterações", () => { _draft = _original?.Clone(); Rerender(); }, enabled: Dirty);
+        _discardBtn = U.Btn("Desfazer", () => { _draft = _original?.Clone(); Rerender(); }, enabled: Dirty);
         _saveBtn = U.Btn("Salvar", () => Save(d), primary: true, enabled: Dirty);
         var bar = U.Row(new UIElement[]
         {
-            U.Btn("🗑 Excluir", () =>
+            U.Btn("Excluir", () =>
             {
                 if (_original == null || !Confirm($"Excluir {d.Name}?", "Lotes já criados não são afetados.")) return;
                 Model.Clients.Delete(_original);
-                AppLog.Warning(LogCategory.Clientes, $"Perfil \"{_original.Name}\" excluído.");
+                AppLog.Warning(LogCategory.Clientes, $"Conjunto \"{_original.Name}\" excluído.");
                 Select(Model.Clients.Clients.FirstOrDefault()?.Id);
             }),
-            U.Btn("⬆ Exportar", () =>
+            U.Btn("Exportar", () =>
             {
-                var path = Pickers.SaveFile("Exportar perfil", $"{Paths.Slug(d.Name)}.impcliente", "Perfil de cliente (*.impcliente)|*.impcliente");
+                var path = Pickers.SaveFile("Exportar conjunto", $"{Paths.Slug(d.Name)}.impcliente", "Conjunto de prompts (*.impcliente)|*.impcliente");
                 if (path == null) return;
                 try
                 {
                     Model.Clients.Export(d, path);
-                    AppLog.Info(LogCategory.Clientes, $"Perfil \"{d.Name}\" exportado.", details: path);
+                    AppLog.Info(LogCategory.Clientes, $"Conjunto \"{d.Name}\" exportado.", details: path);
                 }
                 catch (Exception e)
                 {
-                    AppLog.Error(LogCategory.Clientes, $"Falha ao exportar perfil: {e.Message}", details: path);
+                    AppLog.Error(LogCategory.Clientes, $"Falha ao exportar conjunto: {e.Message}", details: path);
                 }
-            }, tooltip: "Gera um arquivo .impcliente para enviar ao seu sócio"),
+            }, tooltip: "Gera um arquivo .impcliente para enviar ao seu sócio", icon: Ico.Export),
         }, new UIElement[] { _savedFlash, _discardBtn, _saveBtn });
         bar.Margin = new Thickness(12);
 
@@ -250,7 +299,7 @@ public sealed class ClientsView : Page
         if (d.Name.Trim().Length == 0) d.Name = "Sem nome";
         Model.Clients.Save(d);
         Model.CustomAxes.Absorb(d.Axes);
-        AppLog.Info(LogCategory.Clientes, $"Perfil \"{d.Name}\" salvo.",
+        AppLog.Info(LogCategory.Clientes, $"Conjunto \"{d.Name}\" salvo.",
             details: $"Remover ({d.RemoveItems.Count}): {string.Join(", ", d.RemoveItems)}\nEixos de variação: {d.Axes.Count} · rodízio {(d.RotatesAxes ? "ligado" : "desligado")}");
         _original = Model.Clients.Client(d.Id);
         _draft = _original?.Clone();
@@ -264,7 +313,7 @@ public sealed class ClientsView : Page
     }
 }
 
-/// <summary>Bolinha de "na lista do cliente" (catálogo e Meus eixos).</summary>
+/// <summary>Bolinha de "na lista do conjunto" (catálogo e Meus eixos).</summary>
 internal static class Dot
 {
     public static Button Create(bool on, Action toggle, bool disabled = false)
@@ -277,7 +326,7 @@ internal static class Dot
             Width = 26,
             IsEnabled = !disabled,
             Cursor = Cursors.Hand,
-            ToolTip = on ? "Na lista do cliente — clique para tirar" : "Fora da lista — clique para colocar",
+            ToolTip = on ? "Na lista do conjunto — clique para tirar" : "Fora da lista — clique para colocar",
         };
         b.Click += (_, _) => toggle();
         return b;
@@ -336,7 +385,7 @@ public sealed class AxisCatalogWindow : Window
         var head = U.Row(new UIElement[]
         {
             U.V(4, U.T("Catálogo de eixos do app", 20, bold: true),
-                U.T("Marque a bolinha para colocar o eixo na lista do cliente; desmarque para tirar.", color: Brand.Secondary)),
+                U.T("Marque a bolinha para colocar o eixo na lista do conjunto; desmarque para tirar.", color: Brand.Secondary)),
         }, new UIElement[] { _count });
         var search = U.Field("", v => { _search = v; Fill(); }, "Buscar por nome, família ou o que muda");
         search.Width = 300;
@@ -350,7 +399,7 @@ public sealed class AxisCatalogWindow : Window
             U.Btn("Marcar visíveis", () => { foreach (var e in Filtered()) Set(e, true); Fill(); }),
             U.Btn("Desmarcar visíveis", () => { foreach (var e in Filtered()) Set(e, false); Fill(); }),
         });
-        var footer = U.Row(new UIElement[] { U.Caption("As mudanças entram na lista do cliente. Clique em Salvar no perfil para gravar.") },
+        var footer = U.Row(new UIElement[] { U.Caption("As mudanças entram na lista do conjunto. Clique em Salvar para gravar.") },
             new UIElement[] { U.Btn("Concluir", Close, primary: true) });
         var dock = new DockPanel { Margin = new Thickness(18) };
         var top = U.V(10, head, filters, CatalogHeader());
@@ -451,7 +500,7 @@ public sealed class CustomAxesWindow : Window
         var head = U.Row(new UIElement[]
         {
             U.V(4, U.T("Meus eixos", 20, bold: true),
-                U.T("Eixos criados por você, para usar em qualquer cliente. Marque a bolinha para colocar na lista do cliente.", color: Brand.Secondary)),
+                U.T("Eixos criados por você, para usar em qualquer conjunto. Marque a bolinha para colocar na lista do conjunto.", color: Brand.Secondary)),
         }, new UIElement[] { _count });
         var search = U.Field("", v => { _search = v; Fill(); }, "Buscar nos meus eixos");
         search.Width = 300;
@@ -466,7 +515,7 @@ public sealed class CustomAxesWindow : Window
                 Fill();
             }),
         });
-        var footer = U.Row(new UIElement[] { U.Caption("Editar aqui muda o eixo na biblioteca e na lista deste cliente. Clique em Salvar no perfil para gravar o cliente.") },
+        var footer = U.Row(new UIElement[] { U.Caption("Editar aqui muda o eixo na biblioteca e na lista deste conjunto. Clique em Salvar para gravar o conjunto.") },
             new UIElement[] { U.Btn("Concluir", Close, primary: true) });
         footer.Margin = new Thickness(0, 10, 0, 0);
         var dock = new DockPanel { Margin = new Thickness(18) };
@@ -515,7 +564,7 @@ public sealed class CustomAxesWindow : Window
         }
         if (all.Count == 0)
             s.Children.Add(U.V(6, U.T("Você ainda não tem eixos personalizados.", 15, bold: true),
-                U.T("Clique em Novo eixo, ou escreva um eixo na lista de um cliente e salve: ele aparece aqui.", color: Brand.Secondary)));
+                U.T("Clique em Novo eixo, ou escreva um eixo na lista de um conjunto e salve: ele aparece aqui.", color: Brand.Secondary)));
         else if (filtered.Count == 0)
             s.Children.Add(U.T("Nenhum eixo com essa busca.", color: Brand.Secondary));
         _list.Content = s;
@@ -534,7 +583,7 @@ public sealed class CustomAxesWindow : Window
         {
             U.Btn("🗑 Apagar da biblioteca", () =>
             {
-                if (MessageBox.Show(this, "Clientes que já usam este eixo continuam com ele na lista; desmarque a bolinha para tirar deste cliente.",
+                if (MessageBox.Show(this, "Conjuntos que já usam este eixo continuam com ele na lista; desmarque a bolinha para tirar deste conjunto.",
                         $"Apagar \"{axis.Name}\" de Meus eixos?", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
                 _library.Delete(axis);
                 Fill();

@@ -37,9 +37,9 @@ public static class AIErrorKindExt
         AIErrorKind.RateLimit => "Sua conta atingiu o limite por minuto ou a cota. Espere um pouco, diminua os pedidos simultâneos ou confira o faturamento.",
         AIErrorKind.Network => "Confira a internet do computador e tente de novo.",
         AIErrorKind.Timeout => "A IA não respondeu dentro do tempo limite (servidor lento ou travado). Tente de novo ou refaça com a outra IA.",
-        AIErrorKind.Blocked => "A IA recusou a imagem ou o pedido. Refaça com a outra IA ou deixe a instrução do cliente mais neutra.",
-        AIErrorKind.Auth => "Confira a chave em Configurações → Chaves de API e use o botão Testar.",
-        AIErrorKind.Model => "Confira o nome do modelo em Configurações → Modelos de IA (ou restaure os padrões).",
+        AIErrorKind.Blocked => "A IA recusou a imagem ou o pedido. Refaça com a outra IA ou deixe as instruções mais neutras.",
+        AIErrorKind.Auth => "Confira a chave em Configurações → IA e chaves e use o botão Testar.",
+        AIErrorKind.Model => "Confira o nome do modelo em Configurações → IA e chaves (ou restaure os padrões).",
         _ => "Copie o erro no Histórico e cole na conversa com o Claude para investigar.",
     };
 

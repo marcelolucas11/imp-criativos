@@ -1,5 +1,23 @@
 # Histórico de versões
 
+## [1.0.0-beta.31] — 2026-12-23
+
+**Interface nova, Camuflador, Prompts de variação e tutorial**
+
+Mac e Windows.
+
+- **Camuflador:** é o novo nome da aba "Otimizador em Lote (Stories 9:16)". As opções e os resultados não mudam.
+- **Prompts de variação:** é o novo nome de "Clientes". Saiu do menu e agora abre pelo botão **Editar prompts**, dentro de Novo lote. Tudo o que estava salvo continua lá, e os arquivos `.impcliente` abrem igual.
+- **Novo lote:** no lugar de escolher a pasta, arraste ou anexe os criativos (arquivos ou uma pasta), com miniaturas. A tela virou quatro passos, com as escolhas de IA em "Opções avançadas" e o custo sempre à vista na barra de baixo.
+- **Limpar logo:** não pede mais um cliente. Arraste ou anexe as imagens; a lista do que sai sempre aparece na tela, e o campo "Algo mais para remover?" cobre o resto. As instruções salvas nos clientes não aparecem aqui: salve de novo as que quiser reaproveitar.
+- **Como usar:** nova aba em Configurações, com o passo a passo de cada função.
+- **Configurações em abas:** Geral, IA e chaves, Desempenho, Atualizações e Como usar.
+- **Início:** três botões grandes para as funções do app e uma lista de primeiros passos.
+- **Visual novo** em todas as telas, com menu agrupado, quadros maiores e botões com ícones iguais em todo o app.
+- **Correções:**
+  - o que estava preenchido em Novo lote e Limpar logo não se perde mais ao trocar de aba;
+  - no Windows, os últimos botões de intensidade e de nível não somem mais em janelas estreitas.
+
 ## [1.0.0-beta.30] — 2026-12-23
 
 **Otimizador em Lote: linhas irregulares nos três estilos**

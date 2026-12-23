@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// 1.0.0-beta.21: aba "Otimizador em Lote (Stories 9:16)".
+/// 1.0.0-beta.21: aba "Camuflador" (até a beta.30, "Otimizador em Lote (Stories 9:16)").
 /// Até 100 imagens → 1080×1920, sem metadados, com variações sutis sorteadas por imagem. Tudo no Mac, sem IA.
 struct StoryOptimizerView: View {
     @ObservedObject private var batch = StoryBatch.shared
@@ -13,11 +13,14 @@ struct StoryOptimizerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                PageHeader(title: "Otimizador em Lote (Stories 9:16)",
-                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 1080×1920, com hash novo, sem metadados e com variações sutis (cada um com a sua chave). Roda 100% no Mac: sem internet, sem IA e sem custo.")
+            PageColumn(maxWidth: 1120, spacing: 18) {
+                PageHeader(title: "Camuflador",
+                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 1080×1920 (Stories 9:16), com variações, linhas e texturas. Roda no Mac, sem internet, sem IA e sem custo.")
 
                 filesCard
+                if let notice = batch.notice {
+                    Text(notice).font(.callout).foregroundStyle(Brand.warning)
+                }
 
                 HStack(alignment: .top, spacing: 18) {
                     controls
@@ -26,15 +29,9 @@ struct StoryOptimizerView: View {
                         .frame(width: 320)
                 }
 
-                runCard
-
-                if let notice = batch.notice {
-                    Text(notice).font(.callout).foregroundStyle(.secondary)
-                }
             }
-            .padding(28)
-            .frame(maxWidth: 1120, alignment: .leading)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { runBar }
         .sheet(isPresented: $showInspector) { StoryInspectorView() }
     }
 
@@ -50,9 +47,9 @@ struct StoryOptimizerView: View {
                         .foregroundStyle(batch.items.count >= StoryBatch.maxItems ? Brand.warning : .secondary)
                     Spacer()
                     Button {
-                        batch.add(Pickers.images(title: "Adicionar imagens"))
+                        batch.add(Pickers.images(title: "Anexar imagens"))
                     } label: {
-                        Label("Adicionar…", systemImage: "plus")
+                        Label("Anexar", systemImage: "plus")
                     }
                     .disabled(batch.running || batch.items.count >= StoryBatch.maxItems)
                     Button(role: .destructive) {
@@ -64,18 +61,14 @@ struct StoryOptimizerView: View {
                 }
 
                 if batch.items.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 30))
-                        Text("Arraste até \(StoryBatch.maxItems) imagens (JPG, PNG, WebP) ou uma pasta para cá")
-                        Text("ou clique em Adicionar…").font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        batch.add(Pickers.images(title: "Anexar imagens"))
+                    } label: {
+                        DropPrompt(title: "Arraste até \(StoryBatch.maxItems) imagens ou uma pasta para cá",
+                                   hint: "ou clique para anexar · JPG, PNG, WebP e HEIC", targeted: dropTargeted)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 150)
-                    .foregroundStyle(dropTargeted ? Brand.red : .secondary)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
-                            .foregroundStyle(dropTargeted ? Brand.red : Color.white.opacity(0.2))
-                    )
+                    .buttonStyle(.plain)
+                    .disabled(batch.running)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 86, maximum: 96), spacing: 10)], alignment: .leading, spacing: 10) {
                         ForEach(batch.items) { item in
@@ -91,7 +84,7 @@ struct StoryOptimizerView: View {
             }
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Brand.red, lineWidth: dropTargeted && !batch.items.isEmpty ? 2 : 0)
         )
         .dropDestination(for: URL.self) { urls, _ in
@@ -104,16 +97,22 @@ struct StoryOptimizerView: View {
     // MARK: - Controles
 
     private var controls: some View {
-        Form {
-            Section("Enquadramento 9:16") {
-                Picker("Modo", selection: $batch.options.fit) {
-                    ForEach(StoryFit.allCases) { Text($0.label).tag($0) }
+        VStack(alignment: .leading, spacing: 18) {
+            FormSection("Enquadramento 9:16") {
+                SegmentedRow("Modo") {
+                    Picker("Modo", selection: $batch.options.fit) {
+                        ForEach(StoryFit.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(batch.options.fit.hint).font(.caption).foregroundStyle(.secondary)
                 if batch.options.fit == .solid {
-                    Picker("Cor de fundo", selection: $batch.options.solidColor) {
-                        ForEach(StorySolidColor.allCases) { Text($0.label).tag($0) }
+                    LabeledContent("Cor de fundo") {
+                        Picker("Cor de fundo", selection: $batch.options.solidColor) {
+                            ForEach(StorySolidColor.allCases) { Text($0.label).tag($0) }
+                        }
+                            .labelsHidden()
+                            .fixedSize()
                     }
                     if batch.options.solidColor == .custom {
                         ColorPicker("Cor", selection: colorBinding, supportsOpacity: false)
@@ -121,11 +120,13 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Variações sutis") {
-                Picker("Intensidade", selection: $batch.options.intensity) {
-                    ForEach(StoryIntensity.allCases) { Text($0.label).tag($0) }
+            FormSection("Variações sutis") {
+                SegmentedRow("Intensidade") {
+                    Picker("Intensidade", selection: $batch.options.intensity) {
+                        ForEach(StoryIntensity.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(batch.options.intensity.hint)
                     .font(.caption)
                     .foregroundStyle(batch.options.intensity == .aggressive ? Brand.warning : .secondary)
@@ -160,13 +161,15 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Linhas diagonais") {
+            FormSection("Linhas diagonais") {
                 Toggle("Linhas diagonais", isOn: linesEnabledBinding)
                 if batch.options.linesEnabled {
-                    Picker("Estilo", selection: lineStyleBinding) {
-                        ForEach(StoryLineStyle.allCases) { Text($0.label).tag($0) }
+                    SegmentedRow("Estilo") {
+                        Picker("Estilo", selection: lineStyleBinding) {
+                            ForEach(StoryLineStyle.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                     Text(batch.options.lineStyle.hint)
                         .font(.caption).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 6) {
@@ -185,11 +188,13 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Intensidade das texturas") {
-                Picker("Nível", selection: texturePresetBinding) {
-                    ForEach(StoryTexturePreset.allCases) { Text($0.label).tag($0) }
+            FormSection("Intensidade das texturas") {
+                SegmentedRow("Nível") {
+                    Picker("Nível", selection: texturePresetBinding) {
+                        ForEach(StoryTexturePreset.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(batch.options.texturePreset.hint)
                     .font(.caption)
                     .foregroundStyle(batch.options.texturePreset == .intense ? Brand.warning : .secondary)
@@ -205,14 +210,16 @@ struct StoryOptimizerView: View {
                 }
             }
 
-            Section("Saída") {
-                Picker("Formato", selection: $batch.options.format) {
-                    ForEach(StoryOutputFormat.allCases) { Text($0.label).tag($0) }
+            FormSection("Saída") {
+                SegmentedRow("Formato") {
+                    Picker("Formato", selection: $batch.options.format) {
+                        ForEach(StoryOutputFormat.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Text(StoryOptions.formatHint(batch.options))
                     .font(.caption).foregroundStyle(.secondary)
-                Stepper(value: $batch.options.versionsPerImage, in: StoryOptions.versionsRange) {
+                StepperRow(value: $batch.options.versionsPerImage, in: StoryOptions.versionsRange) {
                     LabeledContent("Versões por imagem") {
                         Text("\(batch.options.versions)").monospacedDigit()
                     }
@@ -221,10 +228,17 @@ struct StoryOptimizerView: View {
                     Text("Cada versão sai com um sorteio diferente (story_001_v1, story_001_v2…). Total: \(batch.items.count * batch.options.versions) arquivos.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Picker("Nomes", selection: $batch.options.naming) {
-                    ForEach(StoryNaming.allCases) { Text($0.label).tag($0) }
+                LabeledContent("Nomes") {
+                    Picker("Nomes", selection: $batch.options.naming) {
+                        ForEach(StoryNaming.allCases) { Text($0.label).tag($0) }
+                    }
+                        .labelsHidden()
+                        .fixedSize()
                 }
-                TextField("Prefixo", text: $batch.options.prefix, prompt: Text("story"))
+                LabeledContent("Prefixo") {
+                    TextField("Prefixo", text: $batch.options.prefix, prompt: Text("story"))
+                        .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 200)
+                }
                 Text("Exemplo: " + StoryNames.fileName(index: 1, total: max(batch.items.count, 1), prefix: batch.options.prefix,
                                                        code: "a8f3k", naming: batch.options.naming,
                                                        ext: batch.options.format.fileExtension,
@@ -247,8 +261,6 @@ struct StoryOptimizerView: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollDisabled(true)
         .disabled(batch.running)
     }
 
@@ -288,11 +300,13 @@ struct StoryOptimizerView: View {
         }
         Toggle("Deslocamento de canal (R ou B)", isOn: $batch.options.custom.chromaticShift)
         if batch.options.custom.chromaticShift {
-            Picker("Deslocamento máximo", selection: $batch.options.custom.chromaticMaxPixels) {
-                Text("1px").tag(1)
-                Text("até 2px").tag(2)
+            SegmentedRow("Deslocamento máximo") {
+                Picker("Deslocamento máximo", selection: $batch.options.custom.chromaticMaxPixels) {
+                    Text("1px").tag(1)
+                    Text("até 2px").tag(2)
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
         }
         Toggle("Granulação de filme (overlay / soft-light)", isOn: $batch.options.custom.filmGrain)
         if batch.options.custom.filmGrain {
@@ -348,10 +362,12 @@ struct StoryOptimizerView: View {
                     Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Picker("Mistura", selection: $batch.options.customLines.blend) {
-                        ForEach(StoryLineBlend.allCases) { Text($0.label).tag($0) }
+                    SegmentedRow("Mistura") {
+                        Picker("Mistura", selection: $batch.options.customLines.blend) {
+                            ForEach(StoryLineBlend.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("**Hard-light:** a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.")
                         Text("**Overlay:** depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.")
@@ -527,12 +543,17 @@ struct StoryOptimizerView: View {
 
     // MARK: - Processar
 
-    private var runCard: some View {
-        Card {
+    private var runBar: some View {
+        ActionBar(maxWidth: 1120) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(statusTitle).font(.headline).monospacedDigit()
+                        if batch.running {
+                            Text("Dá para trocar de aba enquanto roda.").font(.caption).foregroundStyle(.secondary)
+                        } else if batch.outputFolder == nil, !batch.items.isEmpty {
+                            Text("Falta escolher a pasta de saída, na seção Saída.").font(.caption).foregroundStyle(Brand.warning)
+                        }
                         if batch.failedCount > 0 {
                             Text("\(batch.failedCount) com erro — passe o mouse na miniatura para ver o motivo")
                                 .font(.caption).foregroundStyle(Brand.red)
@@ -569,7 +590,7 @@ struct StoryOptimizerView: View {
                         Button {
                             batch.start()
                         } label: {
-                            Label("Processar Lote", systemImage: "play.fill").padding(.horizontal, 8)
+                            Label("Processar lote", systemImage: "play.fill").padding(.horizontal, 8)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
@@ -579,8 +600,6 @@ struct StoryOptimizerView: View {
                 if batch.running || batch.processedOutputs > 0 {
                     ProgressView(value: Double(batch.processedOutputs), total: Double(max(batch.totalOutputs, 1)))
                 }
-                Text("Processa \(StoryBatch.concurrency) imagens por vez. Dá para trocar de aba enquanto roda.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

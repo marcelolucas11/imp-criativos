@@ -1,0 +1,114 @@
+namespace IMPCriativos.Core.Models;
+
+/// <summary>1.0.0-beta.31: um assunto do tutorial (aba Configurações → Como usar).</summary>
+public sealed record HelpTopic(HelpTopic.KindOf Kind, string Title, string Intro, string[] Steps, string? Tip)
+{
+    public enum KindOf { Key, Batch, Prompts, Clean, Stories, Review, Help, Update, Keyboard }
+}
+
+/// <summary>
+/// Tutorial do app. Os textos são os mesmos de <c>HelpGuide.swift</c> (Mac); a paridade é conferida no CI (chave "guia").
+/// <c>{cmd}</c> e <c>{cmdshift}</c> viram o atalho de cada sistema.
+/// </summary>
+public static class HelpGuide
+{
+    public static readonly HelpTopic[] Topics =
+    {
+        new(HelpTopic.KindOf.Key, "Antes de começar",
+            "Novo lote e Limpar logo usam IA e precisam de uma chave de API. O Camuflador roda no computador e não precisa de chave.",
+            new[]
+            {
+                "Abra Configurações → IA e chaves.",
+                "Crie a chave em aistudio.google.com (Gemini) ou platform.openai.com (OpenAI).",
+                "Clique em Colar e depois em Salvar.",
+                "Clique em Testar. Deve aparecer \"Chave funcionando\".",
+            },
+            "Com as duas chaves salvas, uma IA assume quando a outra falha."),
+        new(HelpTopic.KindOf.Batch, "Novo lote: criar variações",
+            "Limpa os criativos e cria versões diferentes de cada um.",
+            new[]
+            {
+                "Arraste as imagens ou uma pasta para a área pontilhada, ou clique em Anexar.",
+                "Escolha o conjunto em Prompts de variação e quantas variações quer por criativo.",
+                "Se quiser algo só para este lote, escreva em Instruções, clique em Interpretar e confira como o app entendeu.",
+                "Escolha o tamanho e o formato de saída.",
+                "Confira o custo estimado na barra de baixo e clique em Iniciar lote.",
+            },
+            "Teste com 1 ou 2 imagens antes de rodar um lote grande."),
+        new(HelpTopic.KindOf.Prompts, "Prompts de variação",
+            "Cada conjunto guarda o que remover, as ideias de variação (eixos) e as instruções fixas. O botão fica dentro de Novo lote.",
+            new[]
+            {
+                "Em Novo lote, clique em Editar prompts.",
+                "Em O que remover, escreva os nomes exatos da marca, o @ e o site.",
+                "Em Eixos de variação, marque ideias no Catálogo do app ou crie as suas em Meus eixos. A ordem da lista é a ordem de uso.",
+                "Clique em Salvar e depois em Concluir.",
+            },
+            "Use Exportar para mandar um conjunto a outra pessoa e Importar para abrir um que você recebeu."),
+        new(HelpTopic.KindOf.Clean, "Limpar logo",
+            "Só tira o logo e os dados da empresa. Não cria variações.",
+            new[]
+            {
+                "Arraste ou anexe as imagens.",
+                "Veja a lista do que sai sempre: logo, nome, @, site, telefone, CNPJ e marca d'água.",
+                "Para tirar mais alguma coisa, escreva em Algo mais para remover, clique em Interpretar e confira.",
+                "Clique em Iniciar limpeza.",
+            },
+            "Escrever o nome exato da marca ajuda a limpeza a acertar. Use em criativos seus ou que você tem autorização para editar."),
+        new(HelpTopic.KindOf.Stories, "Camuflador",
+            "Prepara até 100 imagens em 1080×1920 para Stories, com ajustes de cor, textura e linhas. Roda no computador, sem IA e sem custo.",
+            new[]
+            {
+                "Arraste as imagens ou uma pasta.",
+                "Escolha o enquadramento: Preencher, Fundo desfocado ou Cor sólida.",
+                "Ajuste a intensidade das variações, as linhas diagonais e as texturas. Cada parte tem a sua chave.",
+                "Clique em Inspecionar Antes / Depois e dê zoom nos textos para ver se continuam legíveis.",
+                "Escolha a pasta de saída e clique em Processar lote.",
+            },
+            "O Camuflador não muda as regras da Meta: o anúncio continua passando pela análise e precisa seguir as políticas dela."),
+        new(HelpTopic.KindOf.Review, "Revisar e baixar",
+            "Nada é exportado sem a sua aprovação.",
+            new[]
+            {
+                "Abra o lote na lista Lotes, no menu da esquerda.",
+                "Em cada imagem, aprove, refaça ou descarte. Ao refazer, dá para escrever o que corrigir.",
+                "Para ir mais rápido, use Ações → Aprovar pendentes sem alerta.",
+                "Clique em Baixar aprovados e escolha a pasta.",
+            },
+            "Olhe com atenção as imagens com alerta: a checagem achou um texto ou uma marca fora do esperado."),
+        new(HelpTopic.KindOf.Help, "Se algo der errado",
+            "A cor do aviso diz o que fazer.",
+            new[]
+            {
+                "Amarelo é temporário: a IA está ocupada ou sem conexão. Clique em Tentar falhas de novo.",
+                "Vermelho é definitivo: leia a mensagem e corrija a chave, o modelo ou a imagem.",
+                "Para pedir ajuda, abra Histórico e clique em Copiar diagnóstico.",
+            },
+            null),
+        new(HelpTopic.KindOf.Update, "Atualizar o app",
+            "As versões novas saem no GitHub e são instaladas por aqui.",
+            new[]
+            {
+                "Abra Configurações → Atualizações e clique em Buscar atualização.",
+                "Se houver versão nova, clique em Instalar e reiniciar.",
+            },
+            "Um lote em andamento é pausado e continua de onde parou."),
+        new(HelpTopic.KindOf.Keyboard, "Atalhos do teclado",
+            "Para chegar mais rápido em cada tela.",
+            new[]
+            {
+                "{cmd}N abre Novo lote.",
+                "{cmdshift}L abre Limpar logo.",
+                "{cmdshift}O abre o Camuflador.",
+                "{cmd}, abre Configurações.",
+            },
+            null),
+    };
+
+    /// <summary>Troca os marcadores de atalho pelos do Windows.</summary>
+    public static string Localized(string s) => s.Replace("{cmdshift}", "Ctrl+Shift+").Replace("{cmd}", "Ctrl+");
+
+    /// <summary>Texto corrido, sem trocar os marcadores (usado na paridade com o Mac).</summary>
+    public static string PlainText => string.Join("\n\n", Topics.Select(t =>
+        string.Join("\n", new[] { t.Title, t.Intro }.Concat(t.Steps).Append(t.Tip ?? ""))));
+}

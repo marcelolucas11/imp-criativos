@@ -41,7 +41,7 @@ public static class LogCategoryExt
         LogCategory.Revisao => "Revisão",
         LogCategory.Exportacao => "Exportação",
         LogCategory.Ia => "IA / conexão",
-        LogCategory.Clientes => "Clientes",
+        LogCategory.Clientes => "Prompts",
         LogCategory.Configuracoes => "Configurações",
         LogCategory.Atualizacao => "Atualização",
         _ => "Sistema",

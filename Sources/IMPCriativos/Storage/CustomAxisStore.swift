@@ -66,7 +66,7 @@ final class CustomAxisStore: ObservableObject {
         for profile in clients { absorb(profile.axes, save: false) }
         persist()
         if !axes.isEmpty {
-            AppLog.info(.clientes, "\(axes.count) eixos personalizados dos clientes foram para \"Meus eixos\".")
+            AppLog.info(.clientes, "\(axes.count) eixos personalizados dos conjuntos foram para \"Meus eixos\".")
         }
     }
 

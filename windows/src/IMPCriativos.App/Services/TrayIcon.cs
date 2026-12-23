@@ -59,14 +59,14 @@ public sealed class TrayIcon : IDisposable
         items.Add(("Abrir IMP Criativos", () => app.ShowMain()));
         items.Add(("Novo lote", () => app.ShowMain(new SidebarItem.NewJob())));
         items.Add(("Limpar logo", () => app.ShowMain(new SidebarItem.CleanOnly())));
-        items.Add(("Otimizador em Lote (Stories 9:16)", () => app.ShowMain(new SidebarItem.StoryOptimizer())));
+        items.Add(("Camuflador", () => app.ShowMain(new SidebarItem.StoryOptimizer())));
         if (active.Count > 0) items.Add(("Pausar todos os lotes", () => model.Runner.PauseAll()));
         var failures = jobs.Where(j => j.State != JobState.Cancelled).Sum(j => j.FailureCount);
         if (failures > 0) items.Add(($"Tentar falhas de novo em todos os lotes ({failures})", () => model.Runner.RetryAllFailed()));
         items.Add(("Histórico…", () => app.ShowMain(new SidebarItem.Logs())));
         items.Add(("-", null));
         if (model.Updater.AvailableRelease is ReleaseInfo r)
-            items.Add(($"Instalar versão {r.Version}…", () => app.ShowMain(new SidebarItem.Settings())));
+            items.Add(($"Instalar versão {r.Version}…", () => app.ShowMain(new SidebarItem.Settings(SettingsTab.Updates))));
         else
             items.Add(("Buscar atualização", () => _ = model.Updater.Check(model.Settings.IncludeBetaUpdates)));
         items.Add(("Configurações…", () => app.ShowMain(new SidebarItem.Settings())));

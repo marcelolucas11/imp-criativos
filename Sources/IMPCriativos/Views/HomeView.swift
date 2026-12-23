@@ -7,75 +7,50 @@ struct HomeView: View {
 
     private var runningCount: Int { jobs.jobs.filter { $0.state == .running }.count }
     private var reviewCount: Int { jobs.jobs.filter { $0.state == .review }.count }
+    private var hasExported: Bool { jobs.jobs.contains { $0.state == .exported } }
+    /// Mostra os primeiros passos até a pessoa ter chave, um lote e um download.
+    private var showFirstSteps: Bool { model.missingKeys || jobs.jobs.isEmpty || !hasExported }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .center) {
-                    PageHeader(title: "Início", subtitle: "Limpe criativos e gere variações em lote.")
-                    Button {
-                        model.selection = .storyOptimizer
-                    } label: {
-                        Label("Stories 9:16", systemImage: "rectangle.portrait.on.rectangle.portrait").padding(.horizontal, 6)
-                    }
-                    .controlSize(.large)
-                    .help("Otimizador em Lote: até 100 imagens em 1080×1920, sem IA")
-                    Button {
-                        model.selection = .cleanOnly
-                    } label: {
-                        Label("Limpar logo", systemImage: "eraser").padding(.horizontal, 6)
-                    }
-                    .controlSize(.large)
-                    Button {
-                        model.selection = .newJob
-                    } label: {
-                        Label("Novo lote", systemImage: "plus").padding(.horizontal, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                }
-
-                if model.missingKeys {
-                    Card {
-                        HStack {
-                            Image(systemName: "key.fill").foregroundStyle(Brand.warning)
-                            VStack(alignment: .leading) {
-                                Text("Configure suas chaves de API").font(.headline)
-                                Text("Sem a chave do Gemini ou da OpenAI os lotes não rodam.").foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Abrir Configurações") { model.selection = .settings }
-                        }
-                    }
+            PageColumn(maxWidth: 1080, spacing: 20) {
+                HStack(alignment: .top) {
+                    PageHeader(title: "O que você quer fazer?", subtitle: "Criativos de cassino online e bet, em lote.")
+                    Button { model.openSettings(.help) } label: { Label("Como usar", systemImage: "book") }
+                        .controlSize(.large)
                 }
 
                 if let r = updater.available {
                     Card {
-                        HStack {
-                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(Brand.red)
-                            Text("Nova versão disponível: \(r.version)").font(.headline)
+                        HStack(spacing: 12) {
+                            IconTile(symbol: "arrow.down", size: 34)
+                            Text("Versão \(r.version) disponível").font(.headline)
                             Spacer()
-                            Button("Ver atualização") { model.selection = .settings }
+                            Button("Ver atualização") { model.openSettings(.updates) }
                         }
                     }
                 }
 
+                HStack(alignment: .top, spacing: 14) {
+                    ActionCard(symbol: "plus.square.on.square", title: "Novo lote",
+                               text: "Limpa os criativos e cria variações de cada um com IA.", action: { model.selection = .newJob })
+                    ActionCard(symbol: "eraser", title: "Limpar logo",
+                               text: "Só tira o logo e os dados da empresa, sem criar variações.", action: { model.selection = .cleanOnly })
+                    ActionCard(symbol: "theatermasks", title: "Camuflador",
+                               text: "Prepara até 100 imagens para Stories com linhas e texturas. Sem IA e sem custo.", action: { model.selection = .storyOptimizer })
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                if showFirstSteps { firstSteps }
+
                 HStack(spacing: 14) {
-                    StatTile(label: "Em processamento", value: "\(runningCount)", symbol: "gearshape.2", tint: Brand.red)
-                    StatTile(label: "Aguardando revisão", value: "\(reviewCount)", symbol: "eye", tint: Brand.warning)
+                    StatTile(label: "Em processamento", value: "\(runningCount)", symbol: "gearshape.2", tint: runningCount > 0 ? Brand.red : .secondary)
+                    StatTile(label: "Aguardando revisão", value: "\(reviewCount)", symbol: "eye", tint: reviewCount > 0 ? Brand.warning : .secondary)
                     StatTile(label: "Gasto estimado no mês", value: jobs.monthCost.usd, symbol: "dollarsign.circle")
                 }
 
-                Text("Lotes recentes").font(.title3.weight(.semibold)).padding(.top, 6)
-                if jobs.jobs.isEmpty {
-                    Card {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Nenhum lote ainda.").font(.headline)
-                            Text("O app é feito para criativos de cassino online e apostas esportivas (bet). Crie um cliente em Clientes (o que remover e como variar) e depois um Novo lote apontando para a pasta dos criativos.")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } else {
+                if !jobs.jobs.isEmpty {
+                    Text("Lotes recentes").font(.system(size: 18, weight: .semibold)).padding(.top, 6)
                     VStack(spacing: 8) {
                         ForEach(jobs.jobs.prefix(10)) { job in
                             Button { model.selection = .job(job.id) } label: { RecentJobRow(job: job) }
@@ -84,15 +59,86 @@ struct HomeView: View {
                     }
                 }
             }
-            .padding(28)
         }
+    }
+
+    private var firstSteps: some View {
+        Card(padding: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Primeiros passos").font(.system(size: 16, weight: .semibold))
+                FirstStep(done: !model.missingKeys, title: "Cole uma chave de API",
+                          text: "Gemini ou OpenAI. O Camuflador funciona sem chave.", button: "Configurar") { model.openSettings(.ai) }
+                Divider()
+                FirstStep(done: !jobs.jobs.isEmpty, title: "Monte o primeiro lote",
+                          text: "Arraste os criativos e escolha os prompts de variação.", button: "Novo lote") { model.selection = .newJob }
+                Divider()
+                FirstStep(done: hasExported, title: "Aprove e baixe",
+                          text: "Abra o lote no menu da esquerda, aprove as imagens e clique em Baixar aprovados.", button: nil) {}
+            }
+        }
+    }
+}
+
+private struct FirstStep: View {
+    let done: Bool
+    let title: String
+    let text: String
+    let button: String?
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 18))
+                .foregroundStyle(done ? Brand.success : .secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium).foregroundStyle(done ? .secondary : .primary)
+                Text(text).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !done, let button { Button(button, action: action) }
+        }
+    }
+}
+
+/// Cartão grande de uma das três funções do app.
+struct ActionCard: View {
+    let symbol: String
+    let title: String
+    let text: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    IconTile(symbol: symbol, size: 44)
+                    Spacer()
+                    Image(systemName: "arrow.right").foregroundStyle(hover ? Brand.red : .secondary)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.system(size: 18, weight: .semibold))
+                    Text(text).font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(hover ? Brand.surfaceRaised : Brand.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(hover ? Brand.red.opacity(0.6) : Brand.stroke))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
     }
 }
 
 struct RecentJobRow: View {
     let job: Job
     var body: some View {
-        Card(padding: 12) {
+        Card(padding: 14) {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(job.name).font(.headline)

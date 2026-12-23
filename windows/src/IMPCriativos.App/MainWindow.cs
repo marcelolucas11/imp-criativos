@@ -63,6 +63,8 @@ public sealed class MainWindow : Window
             _model.SelectionChanged -= OnSelection;
             _model.Changed -= RenderSidebar;
             _page?.Detach();
+            // Novo lote e Limpar logo são reaproveitadas numa próxima janela
+            _content.Content = null;
         };
         RenderSidebar();
         ShowPage(_model.Selection);
@@ -70,16 +72,19 @@ public sealed class MainWindow : Window
 
     private void OnSelection() => Dispatcher.Invoke(() => { RenderSidebar(); ShowPage(_model.Selection); });
 
+    // 1.0.0-beta.31: o que já foi preenchido nessas duas telas não se perde ao trocar de aba
+    private static readonly NewJobView NewJobPage = new(cleanOnly: false);
+    private static readonly NewJobView CleanPage = new(cleanOnly: true);
+
     /// <summary>Tela de um item (exposto para o teste de fumaça).</summary>
     public static Page Create(SidebarItem item) => item switch
     {
-        SidebarItem.NewJob => new NewJobView(cleanOnly: false),
-        SidebarItem.CleanOnly => new NewJobView(cleanOnly: true),
+        SidebarItem.NewJob => NewJobPage,
+        SidebarItem.CleanOnly => CleanPage,
         SidebarItem.StoryOptimizer => new StoryOptimizerView(),
         SidebarItem.JobItem j => new JobDetailView(j.Id),
-        SidebarItem.Clients => new ClientsView(),
         SidebarItem.Logs => new LogsView(),
-        SidebarItem.Settings => new SettingsView(),
+        SidebarItem.Settings s => new SettingsView(s.Tab),
         _ => new HomeView(),
     };
 
@@ -99,21 +104,19 @@ public sealed class MainWindow : Window
         try { mark.Source = new BitmapImage(new Uri("pack://application:,,,/Resources/BrandMark.png")); } catch { }
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 14, 16, 12) };
         brand.Children.Add(mark);
-        brand.Children.Add(U.V(0, U.T("IMP Criativos", 15, bold: true, wrap: false), U.Caption($"{Niche.Name} · v{AppInfo.Version}")));
+        brand.Children.Add(U.V(0, U.T("IMP Criativos", 15, bold: true, wrap: false), U.Caption($"v{AppInfo.Version}")));
         _sidebar.Children.Add(brand);
 
         var unseen = _model.Log.UnseenErrors;
-        AddItem("⌂", "Início", new SidebarItem.Home());
-        AddItem("＋", "Novo lote", new SidebarItem.NewJob());
-        AddItem("⌫", "Limpar logo", new SidebarItem.CleanOnly());
-        AddItem("▯", "Otimizador em Lote (Stories 9:16)", new SidebarItem.StoryOptimizer());
-        AddItem("👥", "Clientes", new SidebarItem.Clients());
-        AddItem("☰", "Histórico", new SidebarItem.Logs(), unseen > 0 ? $"{unseen}" : null);
-        AddItem("⚙", "Configurações", new SidebarItem.Settings(), _model.Updater.AvailableRelease != null ? "1" : null);
-
-        var section = U.T("Lotes", 11.5, bold: true, color: Brand.Secondary);
-        section.Margin = new Thickness(18, 16, 0, 6);
-        _sidebar.Children.Add(section);
+        AddItem(Ico.Home, "Início", new SidebarItem.Home());
+        AddSection("Criar");
+        AddItem(Ico.Batch, "Novo lote", new SidebarItem.NewJob());
+        AddItem(Ico.Eraser, "Limpar logo", new SidebarItem.CleanOnly());
+        AddItem(Ico.Mask, "Camuflador", new SidebarItem.StoryOptimizer());
+        AddSection("App");
+        AddItem(Ico.History, "Histórico", new SidebarItem.Logs(), unseen > 0 ? $"{unseen}" : null);
+        AddItem(Ico.Settings, "Configurações", new SidebarItem.Settings(), _model.Updater.AvailableRelease != null ? "1" : null);
+        AddSection("Lotes");
         var jobs = _model.Jobs.Jobs;
         if (jobs.Count == 0)
         {
@@ -129,6 +132,13 @@ public sealed class MainWindow : Window
             var row = U.V(3, U.T(job.Name, 13, wrap: false), sub);
             AddRow(row, new SidebarItem.JobItem(job.Id));
         }
+    }
+
+    private void AddSection(string title)
+    {
+        var t = U.T(title, 11.5, bold: true, color: Brand.Tertiary);
+        t.Margin = new Thickness(18, 16, 0, 6);
+        _sidebar.Children.Add(t);
     }
 
     private void AddItem(string icon, string label, SidebarItem target, string? badge = null)
@@ -148,29 +158,46 @@ public sealed class MainWindow : Window
             DockPanel.SetDock(b, Dock.Right);
             dock.Children.Add(b);
         }
-        var ic = U.T(icon, 13, color: Brand.Red, wrap: false);
-        ic.Width = 22;
-        dock.Children.Add(U.H(4, ic, text));
+        var ic = Kit.Icon(icon, 15, Selected(target) ? Brand.Red : Brand.Secondary);
+        ic.Width = 20;
+        text.VerticalAlignment = VerticalAlignment.Center;
+        if (Selected(target)) text.FontWeight = FontWeights.SemiBold;
+        dock.Children.Add(U.H(10, ic, text));
         AddRow(dock, target);
     }
 
+    /// <summary>Configurações fica marcada em qualquer aba dela.</summary>
+    private bool Selected(SidebarItem target) =>
+        target is SidebarItem.Settings ? _model.Selection is SidebarItem.Settings : _model.Selection == target;
+
     private void AddRow(UIElement content, SidebarItem target)
     {
-        var selected = _model.Selection == target;
+        var selected = Selected(target);
         var row = new Border
         {
-            Margin = new Thickness(8, 1, 8, 1),
-            Padding = new Thickness(10, 7, 10, 7),
-            CornerRadius = new CornerRadius(6),
-            Background = selected ? Brand.SurfaceRaised : Brushes.Transparent,
+            Margin = new Thickness(10, 1, 10, 1),
+            Padding = new Thickness(10, 8, 10, 8),
+            CornerRadius = new CornerRadius(8),
+            Background = selected ? Kit.RedSoft : Brushes.Transparent,
             Child = content,
             Cursor = Cursors.Hand,
         };
-        row.MouseEnter += (_, _) => { if (_model.Selection != target) row.Background = Brand.Surface; };
-        row.MouseLeave += (_, _) => { if (_model.Selection != target) row.Background = Brushes.Transparent; };
-        row.MouseLeftButtonUp += (_, _) => _model.Selection = target;
+        row.MouseEnter += (_, _) => { if (!selected) row.Background = Brand.Surface; };
+        row.MouseLeave += (_, _) => { if (!selected) row.Background = Brushes.Transparent; };
+        Kit.Clickable(row, () => _model.Selection = target, Name(target));
         _sidebar.Children.Add(row);
     }
+
+    private string Name(SidebarItem t) => t switch
+    {
+        SidebarItem.NewJob => "Novo lote",
+        SidebarItem.CleanOnly => "Limpar logo",
+        SidebarItem.StoryOptimizer => "Camuflador",
+        SidebarItem.Logs => "Histórico",
+        SidebarItem.Settings => "Configurações",
+        SidebarItem.JobItem j => _model.Jobs.Jobs.FirstOrDefault(x => x.Id == j.Id)?.Name ?? "Lote",
+        _ => "Início",
+    };
 }
 
 public sealed class Relay : ICommand

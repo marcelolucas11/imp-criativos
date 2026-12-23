@@ -10,7 +10,7 @@ using IMPCriativos.Core.Story;
 
 namespace IMPCriativos.App.Views;
 
-/// <summary>1.0.0-beta.21: aba "Otimizador em Lote (Stories 9:16)". Tudo no computador, sem IA.</summary>
+/// <summary>1.0.0-beta.21: aba "Camuflador" (até a beta.30, "Otimizador em Lote (Stories 9:16)"). Tudo no computador, sem IA.</summary>
 public sealed class StoryOptimizerView : Page
 {
     private static StoryBatch B => StoryBatch.Shared;
@@ -44,10 +44,11 @@ public sealed class StoryOptimizerView : Page
     {
         var o = B.Options;
         _lastStructure = Structure(o);
-        var root = new StackPanel { MaxWidth = 1120, HorizontalAlignment = HorizontalAlignment.Left };
-        U.Add(root, U.Header("Otimizador em Lote (Stories 9:16)",
-            $"Até {StoryBatch.MaxItems} imagens por vez em 1080×1920, com hash novo, sem metadados e com variações sutis (cada um com a sua chave). Roda 100% no computador: sem internet, sem IA e sem custo."), 0);
+        var root = new StackPanel();
+        U.Add(root, U.Header("Camuflador",
+            $"Até {StoryBatch.MaxItems} imagens por vez em 1080×1920 (Stories 9:16), com variações, linhas e texturas. Roda no computador, sem internet, sem IA e sem custo."), 0);
         U.Add(root, _files, 18);
+        U.Add(root, _notice, 10);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
@@ -58,10 +59,8 @@ public sealed class StoryOptimizerView : Page
         _preview.VerticalAlignment = VerticalAlignment.Top;
         grid.Children.Add(_preview);
         U.Add(root, grid, 18);
-        U.Add(root, _run, 18);
-        U.Add(root, _notice, 10);
         FillDynamic();
-        return U.Scroll(root);
+        return Kit.PageWith(root, 1120, Kit.ActionBar(_run, 1120));
     }
 
     private void FillDynamic()
@@ -69,11 +68,13 @@ public sealed class StoryOptimizerView : Page
         _files.Content = FilesCard();
         _preview.Content = PreviewCard();
         _run.Content = RunCard();
-        _notice.Content = B.Notice is string n ? U.T(n, 12.5, color: Brand.Secondary) : null;
+        _notice.Content = B.Notice is string n ? U.T(n, 12.5, color: Brand.Warning) : null;
         if (_controls != null) _controls.IsEnabled = !B.Running;
     }
 
     // MARK: - Imagens
+
+    private static void Pick() { if (!B.Running && Pickers.Images("Anexar imagens") is { Length: > 0 } files) B.Add(files); }
 
     private UIElement FilesCard()
     {
@@ -81,26 +82,13 @@ public sealed class StoryOptimizerView : Page
         var count = U.T($"{items.Count}/{StoryBatch.MaxItems}", 12.5, color: items.Count >= StoryBatch.MaxItems ? Brand.Warning : Brand.Secondary);
         var head = U.Row(new UIElement[] { U.T("Imagens", 15, bold: true), count }, new UIElement[]
         {
-            U.Btn("+ Adicionar…", () => { if (Pickers.Images("Adicionar imagens") is { } files) B.Add(files); },
-                enabled: !B.Running && items.Count < StoryBatch.MaxItems),
-            U.Btn("🗑 Limpar tudo", B.Clear, enabled: !B.Running && items.Count > 0),
+            U.Btn("Anexar", Pick, enabled: !B.Running && items.Count < StoryBatch.MaxItems, icon: Ico.Add),
+            U.Btn("Limpar tudo", B.Clear, enabled: !B.Running && items.Count > 0, icon: Ico.Trash),
         });
         UIElement body;
         if (items.Count == 0)
         {
-            var v = U.V(8, U.T("⇩", 30, color: Brand.Secondary),
-                U.T($"Arraste até {StoryBatch.MaxItems} imagens (JPG, PNG, WebP) ou uma pasta para cá", color: Brand.Secondary),
-                U.Caption("ou clique em Adicionar…"));
-            foreach (var c in v.Children.OfType<FrameworkElement>()) c.HorizontalAlignment = HorizontalAlignment.Center;
-            v.VerticalAlignment = VerticalAlignment.Center;
-            var dashed = new Grid { MinHeight = 150 };
-            dashed.Children.Add(new Rectangle
-            {
-                Stroke = new SolidColorBrush(Color.FromArgb(51, 255, 255, 255)), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3.5 },
-                RadiusX = 10, RadiusY = 10,
-            });
-            dashed.Children.Add(v);
-            body = dashed;
+            body = Kit.DropPrompt($"Arraste até {StoryBatch.MaxItems} imagens ou uma pasta para cá", "ou clique para anexar · JPG, PNG, WebP e HEIC", Pick);
         }
         else
         {
@@ -114,19 +102,7 @@ public sealed class StoryOptimizerView : Page
             body = U.V(4, wrap, U.Caption("Clique numa imagem para ver o antes e depois. Arraste mais imagens para adicionar."));
         }
         var card = U.Card(U.V(12, head, body));
-        card.AllowDrop = true;
-        card.DragOver += (_, e) =>
-        {
-            e.Effects = !B.Running && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
-            card.BorderBrush = e.Effects == DragDropEffects.Copy ? Brand.Red : Brand.Stroke;
-            e.Handled = true;
-        };
-        card.DragLeave += (_, _) => card.BorderBrush = Brand.Stroke;
-        card.Drop += (_, e) =>
-        {
-            card.BorderBrush = Brand.Stroke;
-            if (!B.Running && e.Data.GetData(DataFormats.FileDrop) is string[] paths) B.Add(paths);
-        };
+        Kit.AcceptFiles(card, () => !B.Running, paths => B.Add(paths));
         return card;
     }
 
@@ -144,8 +120,8 @@ public sealed class StoryOptimizerView : Page
         string? badge = item.Status.Kind switch
         {
             StoryBatch.StatusKind.Processing => "…",
-            StoryBatch.StatusKind.Done => "✔",
-            StoryBatch.StatusKind.Failed => "⚠",
+            StoryBatch.StatusKind.Done => Ico.Check,
+            StoryBatch.StatusKind.Failed => Ico.Warning,
             StoryBatch.StatusKind.Cancelled => "−",
             _ => null,
         };
@@ -162,21 +138,13 @@ public sealed class StoryOptimizerView : Page
             {
                 Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = color, Margin = new Thickness(5),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-                Child = new TextBlock { Text = badge, FontSize = 11, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                Child = new TextBlock { Text = badge, FontFamily = badge.Length == 1 && badge[0] >= 0xE000 ? Kit.IconFont : U.Font, FontSize = 10, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
             });
         }
         if (canRemove)
         {
-            var x = new Button
-            {
-                Content = "✕", FontSize = 10, Width = 18, Height = 18, Padding = new Thickness(0), Margin = new Thickness(4),
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                Background = new SolidColorBrush(Color.FromArgb(166, 0, 0, 0)), Foreground = Brushes.White, BorderThickness = new Thickness(0),
-                ToolTip = "Remover da lista",
-            };
             var id = item.Id;
-            x.Click += (_, e) => { e.Handled = true; B.Remove(id); };
-            g.Children.Add(x);
+            g.Children.Add(U.CloseBadge(() => B.Remove(id), "Remover da lista"));
         }
         g.ToolTip = $"{item.FileName}\n{item.Status.Label}" + (item.Summary != null ? $"\n{item.Summary}" : "");
         var sel = item.Id;
@@ -218,7 +186,7 @@ public sealed class StoryOptimizerView : Page
         // Enquadramento
         var fit = new List<UIElement?>
         {
-            U.Labeled("Modo", U.Segmented(StoryLabels.Fits, o.Fit, f => f.Label(), v => Edit(x => x.Fit = v)), 120),
+            Kit.Stacked("Modo", U.Segmented(StoryLabels.Fits, o.Fit, f => f.Label(), v => Edit(x => x.Fit = v))),
             U.Caption(o.Fit.Hint()),
         };
         if (o.Fit == StoryFit.Solid)
@@ -250,7 +218,7 @@ public sealed class StoryOptimizerView : Page
         // Variações sutis
         var vars = new List<UIElement?>
         {
-            U.Labeled("Intensidade", U.Segmented(StoryLabels.Intensities, o.Intensity, i => i.Label(), v => Edit(x => x.Intensity = v)), 120),
+            Kit.Stacked("Intensidade", U.Segmented(StoryLabels.Intensities, o.Intensity, i => i.Label(), v => Edit(x => x.Intensity = v))),
             U.Caption(o.Intensity.Hint(), o.Intensity == StoryIntensity.Aggressive ? Brand.Warning : null),
         };
         if (o.Intensity != StoryIntensity.Off)
@@ -270,7 +238,7 @@ public sealed class StoryOptimizerView : Page
         var lines = new List<UIElement?> { U.Toggle("Linhas diagonais", o.LinesEnabled, v => Edit(x => x.SetLinesEnabled(v))) };
         if (o.LinesEnabled)
         {
-            lines.Add(U.Labeled("Estilo", U.Segmented(StoryLabels.Styles, o.LineStyle, st => st.Label(), v => Edit(x => x.SelectLineStyle(v))), 120));
+            lines.Add(Kit.Stacked("Estilo", U.Segmented(StoryLabels.Styles, o.LineStyle, st => st.Label(), v => Edit(x => x.SelectLineStyle(v)))));
             lines.Add(U.Caption(o.LineStyle.Hint()));
             lines.Add(U.V(6, U.T("Direção"), DirectionPicker(o.LineDirection)));
             lines.Add(U.Caption("A força e as medidas das linhas vêm do nível escolhido em \"Intensidade das texturas\", logo abaixo. Cada estilo tem os próprios níveis Sutil, Equilibrado e Intenso. As falhas são sorteadas em cada imagem: 10% das linhas em Desligado, 15% no Sutil, 20% no Equilibrado e 30% no Intenso. No Personalizado você escolhe a porcentagem."));
@@ -286,7 +254,7 @@ public sealed class StoryOptimizerView : Page
         // Intensidade das texturas
         var tex = new List<UIElement?>
         {
-            U.Labeled("Nível", U.Segmented(StoryLabels.Presets, o.TexturePreset, p => p.Label(), v => Edit(x => x.SelectTexturePreset(v))), 120),
+            Kit.Stacked("Nível", U.Segmented(StoryLabels.Presets, o.TexturePreset, p => p.Label(), v => Edit(x => x.SelectTexturePreset(v)))),
             U.Caption(o.TexturePreset.Hint(), o.TexturePreset == StoryTexturePreset.Intense ? Brand.Warning : null),
         };
         if (o.TexturePreset == StoryTexturePreset.Custom) tex.AddRange(TextureControls(o));
@@ -298,7 +266,7 @@ public sealed class StoryOptimizerView : Page
         // Saída
         var outRows = new List<UIElement?>
         {
-            U.Labeled("Formato", U.Segmented(StoryLabels.Formats, o.Format, f => f.Label(), v => Edit(x => x.Format = v)), 120),
+            Kit.Stacked("Formato", U.Segmented(StoryLabels.Formats, o.Format, f => f.Label(), v => Edit(x => x.Format = v))),
             U.Caption(StoryOptions.FormatHint(o)),
             U.Labeled("Versões por imagem", U.H(8,
                 U.Btn("−", () => Edit(x => x.VersionsPerImage = Math.Max(StoryOptions.VersionsMin, x.Versions - 1)), enabled: o.Versions > StoryOptions.VersionsMin),
@@ -363,7 +331,7 @@ public sealed class StoryOptimizerView : Page
     private static FrameworkElement Glyph(StoryLineDirection d)
     {
         if (d == StoryLineDirection.Random)
-            return new TextBlock { Text = "🔀", FontSize = 17, Height = 30, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
+            return new TextBlock { Text = Ico.Dice, FontFamily = Kit.IconFont, FontSize = 17, Height = 30, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
         const double w = 48, h = 30;
         var c = new Canvas { Width = w, Height = h, ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Center };
         for (var x = -h; x < w + h; x += 9)
@@ -411,7 +379,7 @@ public sealed class StoryOptimizerView : Page
             yield return SliderRow("Intensidade máxima dos riscos", c.DiagonalMaxAmplitude, StoryAdjustments.DiagonalRange, 0.5, "até ±{0:0.0} níveis", (x, v) => x.Custom.DiagonalMaxAmplitude = v);
         yield return Toggle("Deslocamento de canal (R ou B)", c.ChromaticShift, (x, v) => x.Custom.ChromaticShift = v);
         if (c.ChromaticShift)
-            yield return U.Labeled("Deslocamento máximo", U.Segmented(new[] { 1, 2 }, c.ChromaticMaxPixels, p => p == 1 ? "1px" : "até 2px",
+            yield return Kit.Stacked("Deslocamento máximo", U.Segmented(new[] { 1, 2 }, c.ChromaticMaxPixels, p => p == 1 ? "1px" : "até 2px",
                 v => Edit(x => x.Custom.ChromaticMaxPixels = v)));
         yield return Toggle("Granulação de filme (overlay / soft-light)", c.FilmGrain, (x, v) => x.Custom.FilmGrain = v);
         if (c.FilmGrain)
@@ -450,7 +418,7 @@ public sealed class StoryOptimizerView : Page
                 }
                 else
                 {
-                    yield return U.Labeled("Mistura", U.Segmented(StoryLabels.Blends, l.Blend, b => b.Label(), v => Edit(x => { var c = x.CustomLines; c.Blend = v; x.CustomLines = c; })));
+                    yield return Kit.Stacked("Mistura", U.Segmented(StoryLabels.Blends, l.Blend, b => b.Label(), v => Edit(x => { var c = x.CustomLines; c.Blend = v; x.CustomLines = c; })));
                     yield return U.Caption("Hard-light: a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.");
                     yield return U.Caption("Overlay: depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.");
                     yield return U.Caption("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");
@@ -596,6 +564,8 @@ public sealed class StoryOptimizerView : Page
     {
         var left = new StackPanel();
         U.Add(left, U.T(StatusTitle(), 15, bold: true), 0);
+        if (B.Running) U.Add(left, U.Caption("Dá para trocar de aba enquanto roda."), 3);
+        else if (B.OutputFolder == null && B.Items.Count > 0) U.Add(left, U.Caption("Falta escolher a pasta de saída, na seção Saída.", Brand.Warning), 3);
         if (B.FailedCount > 0) U.Add(left, U.Caption($"{B.FailedCount} com erro — passe o mouse na miniatura para ver o motivo", Brand.Red), 3);
         if (B.LastRunFolder is string lf && !B.Running && B.DoneCount > 0) U.Add(left, U.Caption(lf), 3);
         var right = new List<UIElement>();
@@ -619,13 +589,12 @@ public sealed class StoryOptimizerView : Page
                     }
                 }, enabled: !B.Zipping));
             }
-            right.Add(U.Btn("▶ Processar Lote", () => _ = B.Start(), primary: true, enabled: B.Items.Count > 0 && B.OutputFolder != null));
+            right.Add(U.Btn("▶ Processar lote", () => _ = B.Start(), primary: true, enabled: B.Items.Count > 0 && B.OutputFolder != null));
         }
         var s = U.V(10, U.Row(new UIElement[] { left }, right, 12));
         if (B.Running || B.ProcessedOutputs > 0)
             s.Children.Add(U.Progress(B.ProcessedOutputs / (double)Math.Max(B.TotalOutputs, 1)));
-        s.Children.Add(U.Caption($"Processa {StoryBatch.Concurrency} imagens por vez. Dá para trocar de aba enquanto roda."));
-        return U.Card(s);
+        return s;
     }
 
     private static string StatusTitle()

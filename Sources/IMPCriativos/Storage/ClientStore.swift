@@ -42,7 +42,7 @@ final class ClientStore: ObservableObject {
             }
             if changed {
                 save(profile)
-                AppLog.info(.clientes, "Cliente \"\(profile.name)\" passou a usar os \(ClientProfile.defaultAxes.count) eixos padrão de cassino e bet.")
+                AppLog.info(.clientes, "Conjunto \"\(profile.name)\" passou a usar os \(ClientProfile.defaultAxes.count) eixos padrão de cassino e bet.")
             }
         }
     }

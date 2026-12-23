@@ -95,14 +95,14 @@ public sealed class JobDetailView : Page
             SpeedMonitor.Shared.Snapshots.TryGetValue(job.IsCleanOnly ? job.CleanProvider : job.VariationProvider, out var snap))
         {
             var sp = U.IconText(snap.InSafeMode ? "🛡" : "⏱", snap.Line, snap.InSafeMode ? Brand.Warning : Brand.Secondary, 11.5);
-            sp.ToolTip = "Configurações → Velocidade. A velocidade só muda quantos pedidos vão juntos; a qualidade não muda.";
+            sp.ToolTip = "Configurações → Desempenho. A velocidade só muda quantos pedidos vão juntos; a qualidade não muda.";
             U.Add(s, sp, 8);
         }
         if (FailureSummary(job) is UIElement fs) U.Add(s, fs, 8);
         if (job.LastError is string err)
         {
             var row = U.H(8, U.Error(err));
-            if (err.Contains("Chave")) row.Children.Add(U.Btn("Configurações", () => Model.Selection = new SidebarItem.Settings()));
+            if (err.Contains("Chave")) row.Children.Add(U.Btn("Configurar chaves", () => Model.Selection = new SidebarItem.Settings(SettingsTab.Ai)));
             U.Add(s, row, 8);
         }
 
@@ -258,7 +258,7 @@ public sealed class JobDetailView : Page
         var headRight = new List<UIElement>();
         if (item.Plan is CreativePlan plan)
         {
-            var p = U.T("📋", 13, color: Brand.Secondary);
+            var p = Kit.Icon(Ico.Copy, 13, color: Brand.Secondary);
             p.ToolTip = CreativePlanner.Summary(plan);
             headRight.Add(p);
         }
@@ -375,7 +375,7 @@ public sealed class JobDetailView : Page
                 StepStatus.Pending => U.IconText("🕒", "Na fila", Brand.Secondary, 11.5),
                 StepStatus.Running when note != null => RetryNote(note, noteUntil),
                 StepStatus.Running => U.V(6, new ProgressBar { IsIndeterminate = true, Width = 80, Height = 4, Foreground = Brand.Red }, U.Caption("Gerando…")),
-                StepStatus.Failed => U.T("⛔", 26, color: Brand.Red),
+                StepStatus.Failed => Kit.Icon(Ico.Error, 26, color: Brand.Red),
                 _ => new TextBlock(),
             };
             if (inner is FrameworkElement fe) { fe.HorizontalAlignment = HorizontalAlignment.Center; fe.VerticalAlignment = VerticalAlignment.Center; }
@@ -402,7 +402,7 @@ public sealed class JobDetailView : Page
     /// <summary>Aviso enquanto a etapa espera para tentar de novo, com contagem regressiva.</summary>
     private static UIElement RetryNote(string note, DateTime? until)
     {
-        var s = U.V(5, U.T("⏳", 18, color: Brand.Warning), U.T(note, 11, color: Brand.Warning));
+        var s = U.V(5, Kit.Icon(Ico.Hourglass, 18, color: Brand.Warning), U.T(note, 11, color: Brand.Warning));
         if (until is DateTime u)
         {
             var secs = Math.Max(0, (int)Math.Ceiling((u - DateTime.UtcNow).TotalSeconds));
