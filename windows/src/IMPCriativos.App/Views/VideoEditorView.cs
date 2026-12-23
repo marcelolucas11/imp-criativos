@@ -599,7 +599,7 @@ public sealed partial class VideoEditorView : Page
         U.Add(left, U.T(StatusTitle(), 15, bold: true), 0);
         if (B.Running) U.Add(left, U.Caption("Dá para trocar de aba enquanto roda."), 3);
         else if (B.Items.Count > 0 && B.Blocker is string why) U.Add(left, U.Caption(why, Brand.Warning), 3);
-        else if (B.Items.Count > 0 && B.Options is { Versions: > 1 } o) U.Add(left, U.Caption($"Cada vídeo sai em {o.VersionsText}. Total: {B.Items.Count * o.Versions} arquivos."), 3);
+        else if (B.Items.Count > 0 && B.WrittenOutputs == 0 && B.Options is { Versions: > 1 } o) U.Add(left, U.Caption($"Cada vídeo sai em {o.VersionsText}. Total: {B.Items.Count * o.Versions} arquivos."), 3);
         if (B.FailedCount > 0) U.Add(left, U.Caption($"{B.FailedCount} com erro — passe o mouse na miniatura para ver o motivo", Brand.Red), 3);
         if (B.LastRunFolder is string lf && !B.Running && B.WrittenOutputs > 0) U.Add(left, U.Caption(lf), 3);
         var right = new List<UIElement>();
@@ -626,7 +626,12 @@ public sealed partial class VideoEditorView : Page
             }
             right.Add(U.Btn("▶ Processar lote", () => _ = B.Start(), primary: true, enabled: B.Items.Count > 0 && B.Blocker == null));
         }
-        var s = U.V(10, U.Row(new UIElement[] { left }, right, 12));
+        // os botões ficam à direita e o texto ocupa o resto, quebrando a linha quando a janela é estreita
+        var buttons = U.Stack(Orientation.Horizontal, 8, right);
+        var bar = Kit.FieldlessRow(left, buttons);
+        buttons.VerticalAlignment = VerticalAlignment.Center;
+        buttons.Margin = new Thickness(16, 0, 0, 0);
+        var s = U.V(10, bar);
         if (B.Running || B.ProcessedOutputs > 0) s.Children.Add(U.Progress(B.OverallProgress));
         return s;
     }

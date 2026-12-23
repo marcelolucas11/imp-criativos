@@ -201,7 +201,8 @@ public static class VideoText
 
         // folga para acentos, pernas das letras, sombra e inclinação
         var slack = m.Size * 1.2;
-        var w = Math.Min((int)Math.Ceiling(Math.Max(m.Width, 1) + m.Height + slack * 2), frame.W * 2);
+        var side = (int)Math.Ceiling(Math.Max(m.Width, 1) + m.Height + slack * 2);
+        var w = Math.Min(side + side % 2, frame.W * 2);
         var h = Math.Min((int)Math.Ceiling(m.Height + m.Width * Math.Sin(Math.Abs(l.Angle) * Math.PI / 180) + slack * 2), frame.H * 2);
         using var full = new SKBitmap(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb()));
         using (var canvas = new SKCanvas(full))

@@ -459,7 +459,7 @@ struct VideoEditorView: View {
                             Text("Dá para trocar de aba enquanto roda.").font(.caption).foregroundStyle(.secondary)
                         } else if !batch.items.isEmpty, let why = batch.blocker {
                             Text(why).font(.caption).foregroundStyle(Brand.warning)
-                        } else if o.versions > 1 {
+                        } else if o.versions > 1, batch.writtenOutputs == 0 {
                             Text("Cada vídeo sai em \(o.versionsText). Total: \(batch.items.count * o.versions) arquivos.").font(.caption).foregroundStyle(.secondary)
                         }
                         if batch.failedCount > 0 {

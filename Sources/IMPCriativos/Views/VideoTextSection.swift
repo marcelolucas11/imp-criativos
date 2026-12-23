@@ -144,6 +144,7 @@ private struct ScreenTextBox: View {
         TextEditor(text: $text)
             .font(.system(size: 13))
             .scrollContentBackground(.hidden)
+            .scrollIndicators(.never)
             .padding(.horizontal, 4)
             .padding(.vertical, 7)
             .frame(height: 50)

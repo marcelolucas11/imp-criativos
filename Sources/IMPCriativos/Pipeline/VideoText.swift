@@ -299,7 +299,7 @@ enum VideoText {
         // folga para acentos, pernas das letras, sombra e inclinação
         let slack = m.size * 1.2
         let side = Int((max(m.width, 1) + m.height + slack * 2).rounded(.up))
-        let w = min(side, frame.w * 2), h = min(Int((m.height + m.width * sin(abs(l.angle) * .pi / 180) + slack * 2).rounded(.up)), frame.h * 2)
+        let w = min(side + side % 2, frame.w * 2), h = min(Int((m.height + m.width * sin(abs(l.angle) * .pi / 180) + slack * 2).rounded(.up)), frame.h * 2)
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.translateBy(x: Double(w) / 2, y: Double(h) / 2)
@@ -356,7 +356,8 @@ enum VideoText {
             }
         }
         for row in rows {
-            if l.gradient, let shade = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [cg(l.color), cg(l.color2)] as CFArray, locations: [0, 1]) {
+            // linha só com emoji: recortar por um desenho vazio não recorta nada e o degradê cobriria a tela
+            if l.gradient, !row.path.isEmpty, let shade = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [cg(l.color), cg(l.color2)] as CFArray, locations: [0, 1]) {
                 ctx.saveGState()
                 ctx.addPath(row.path)
                 ctx.clip()
