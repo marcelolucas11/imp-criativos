@@ -80,7 +80,7 @@ public sealed class VideoFilm
                 {
                     case VideoTint.Warm: parts.Add($"lutyuv=u='clip(val-{VideoPlan.N(4 + 16 * v)},16,240)':v='clip(val+{VideoPlan.N(3 + 11 * v)},16,240)'"); break;
                     case VideoTint.Cold: parts.Add($"lutyuv=u='clip(val+{VideoPlan.N(4 + 14 * v)},16,240)':v='clip(val-{VideoPlan.N(3 + 11 * v)},16,240)'"); break;
-                    case VideoTint.Faded: parts.Add($"eq=brightness={VideoPlan.N(0.02 + 0.05 * v)}:contrast={VideoPlan.N(0.95 - 0.2 * v)}:saturation={VideoPlan.N(0.9 - 0.4 * v)}"); break;
+                    case VideoTint.Faded: parts.Add($"eq=brightness={VideoPlan.N(0.02 + 0.052 * v)}:contrast={VideoPlan.N(0.95 - 0.2 * v)}:saturation={VideoPlan.N(0.9 - 0.4 * v)}"); break;
                     case VideoTint.Mono: parts.Add($"eq=brightness=0.000:contrast={VideoPlan.N(1 + 0.25 * v)}:saturation=0.000"); break;
                 }
             if (d > 0) parts.Add($"vignette=angle={VideoPlan.N(0.25 + 0.6 * d)}");

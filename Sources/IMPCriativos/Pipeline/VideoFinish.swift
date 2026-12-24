@@ -142,7 +142,7 @@ struct VideoFilm: Codable, Equatable {
             case .none: break
             case .warm: parts.append("lutyuv=u='clip(val-\(n(4 + 16 * v)),16,240)':v='clip(val+\(n(3 + 11 * v)),16,240)'")
             case .cold: parts.append("lutyuv=u='clip(val+\(n(4 + 14 * v)),16,240)':v='clip(val-\(n(3 + 11 * v)),16,240)'")
-            case .faded: parts.append("eq=brightness=\(n(0.02 + 0.05 * v)):contrast=\(n(0.95 - 0.2 * v)):saturation=\(n(0.9 - 0.4 * v))")
+            case .faded: parts.append("eq=brightness=\(n(0.02 + 0.052 * v)):contrast=\(n(0.95 - 0.2 * v)):saturation=\(n(0.9 - 0.4 * v))")
             case .mono: parts.append("eq=brightness=0.000:contrast=\(n(1 + 0.25 * v)):saturation=0.000")
             }
         }
