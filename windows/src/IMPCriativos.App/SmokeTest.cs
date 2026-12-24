@@ -380,6 +380,10 @@ public static class SmokeTest
                 o.Cta.Texts = new() { "Jogue agora" };
                 o.Cta.Start = 0.5;
                 o.Cta.Fade = true;
+                o.Title.TextureLevel = VideoLevel.Moderate;
+                o.Finish = VideoLevel.Moderate;
+                o.Film.Level = VideoLevel.Custom;
+                o.Film.Grain = 30;
             });
             editor.SavePreset("Cliente de exemplo");
             Check(editor.Presets.Count == 1, "preset salvo");
@@ -414,7 +418,7 @@ public static class SmokeTest
             player.Close();
 
             await editor.Start();
-            await WaitFor(() => !editor.Running, 180000);
+            await WaitFor(() => !editor.Running, 400000);
             Check(editor.DoneCount == 2 && editor.WrittenOutputs == 8,
                 $"Editor de vídeo gravou 8 arquivos, um por capa e título ({editor.WrittenOutputs})" + string.Concat(editor.Items.Where(i => i.Status.Message != null).Select(i => $" {i.Status.Message}")));
             Scroll(window, 0);

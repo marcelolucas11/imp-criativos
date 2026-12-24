@@ -213,6 +213,12 @@ public static class VideoLabels
     public const string MirrorHint = "Vira a imagem do vídeo principal. Textos e logos que já estão no vídeo também ficam ao contrário.";
     public const string ZoomHint = "Aproxima o vídeo principal pelo centro e corta as bordas.";
     public const string MusicHint = "Com mais de uma trilha, cada vídeo sai em uma versão por trilha.";
+    public const string FinishHint = "Muda Voz e som e Visual de filme de uma vez. Os valores são fixos e iguais em todos os vídeos do lote.";
+    public const string VoiceHint = "Para o som gravado no vídeo principal: menos chiado, voz mais clara e trilha mais baixa enquanto alguém fala.";
+    public const string VoiceOffHint = "Só funciona com o som do próprio vídeo: escolha Original ou Somar trilha em Som.";
+    public const string DuckHint = "Baixar a trilha vale quando o som é Somar trilha.";
+    public const string FilmHint = "Cor, vinheta, textura e grão à vista, no vídeo principal. Capa, final, logo e textos ficam limpos. O grão deixa o arquivo maior e o lote mais demorado.";
+    public const string LetterHint = "Desenha a textura dentro das letras. No branco aparecem só as sombras; com cor ou degradê o efeito é maior.";
     public const string PresetHint = "Guarda todas as opções desta tela (textos, capas, final, logo, som e saída) para usar de novo, por exemplo um preset por cliente.";
     public const string ReportHint = "O hash novo identifica o arquivo, não o conteúdo: a Meta continua reconhecendo o vídeo. O que conta como criativo diferente é o que muda na tela e no som.";
     public const string SafeAreaHint = "Nas faixas vermelhas ficam o nome da página, a legenda e os botões da Meta. Deixe texto e logo fora delas.";
@@ -274,6 +280,10 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
     public double MusicVolume { get; set; } = 40;
     public bool LevelSound { get; set; }
 
+    // 1.0.0-beta.34: acabamento
+    public VideoVoice Voice { get; set; } = new();
+    public VideoFilm Film { get; set; } = new();
+
     public bool CleanMetadata { get; set; } = true;
     public VideoQuality Quality { get; set; } = VideoQuality.Standard;
     public VideoRate Rate { get; set; } = VideoRate.Keep;
@@ -284,6 +294,7 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
     public static readonly (double Lo, double Hi) SpeedRange = (0.5, 2);
     public static readonly (double Lo, double Hi) AdjustRange = (-30, 30);
     public static readonly (double Lo, double Hi) ZoomRange = (100, 150);
+    public static readonly (double Lo, double Hi) AmountRange = (0, 100);
     public static readonly (double Lo, double Hi) LogoSizeRange = (5, 60);
     public static readonly (double Lo, double Hi) LogoOpacityRange = (10, 100);
     public static readonly (double Lo, double Hi) MusicRange = (5, 100);
@@ -301,6 +312,17 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
 
     /// <summary>Capas em uso (só no modo Editar e com a chave ligada).</summary>
     [JsonIgnore] public List<string> Covers => Mode == VideoMode.Edit && CoverEnabled ? CoverFiles.Take(MaxCovers).ToList() : new List<string>();
+    /// <summary>Voz e som e Visual de filme juntos: o nível que os dois têm em comum, ou Personalizado.</summary>
+    [JsonIgnore]
+    public VideoLevel Finish
+    {
+        get => Voice.Level == Film.Level ? Voice.Level : VideoLevel.Custom;
+        set { Voice.Level = value; Film.Level = value; }
+    }
+
+    /// <summary>O tratamento da voz precisa do som do próprio vídeo.</summary>
+    [JsonIgnore] public bool UsesVoice => Mode == VideoMode.Edit && Sound is VideoSound.Keep or VideoSound.Mix && Voice.Level != VideoLevel.Off;
+
     /// <summary>Trilhas em uso.</summary>
     [JsonIgnore] public List<string> Musics => UsesMusic ? MusicFiles.Take(MaxMusics).ToList() : new List<string>();
     /// <summary>Textos em uso num campo (só no modo Editar e com a chave ligada).</summary>

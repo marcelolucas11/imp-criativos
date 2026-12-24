@@ -14,5 +14,7 @@
   <ItemGroup>
     <!-- 1.0.0-beta.33: fontes dos textos do Editor de vídeo (OFL), as mesmas do Mac -->
     <EmbeddedResource Include="..\..\..\Resources\Fonts\*.ttf" LogicalName="Fonts.%(Filename)%(Extension)" />
+    <!-- 1.0.0-beta.34: texturas do Visual de filme e das letras (feitas por scripts/texturas.py) -->
+    <EmbeddedResource Include="..\..\..\Resources\Textures\*.png" LogicalName="Textures.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

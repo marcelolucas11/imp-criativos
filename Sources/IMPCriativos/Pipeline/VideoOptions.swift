@@ -207,6 +207,12 @@ enum VideoLabels {
     static let mirrorHint = "Vira a imagem do vídeo principal. Textos e logos que já estão no vídeo também ficam ao contrário."
     static let zoomHint = "Aproxima o vídeo principal pelo centro e corta as bordas."
     static let musicHint = "Com mais de uma trilha, cada vídeo sai em uma versão por trilha."
+    static let finishHint = "Muda Voz e som e Visual de filme de uma vez. Os valores são fixos e iguais em todos os vídeos do lote."
+    static let voiceHint = "Para o som gravado no vídeo principal: menos chiado, voz mais clara e trilha mais baixa enquanto alguém fala."
+    static let voiceOffHint = "Só funciona com o som do próprio vídeo: escolha Original ou Somar trilha em Som."
+    static let duckHint = "Baixar a trilha vale quando o som é Somar trilha."
+    static let filmHint = "Cor, vinheta, textura e grão à vista, no vídeo principal. Capa, final, logo e textos ficam limpos. O grão deixa o arquivo maior e o lote mais demorado."
+    static let letterHint = "Desenha a textura dentro das letras. No branco aparecem só as sombras; com cor ou degradê o efeito é maior."
     static let presetHint = "Guarda todas as opções desta tela (textos, capas, final, logo, som e saída) para usar de novo, por exemplo um preset por cliente."
     static let reportHint = "O hash novo identifica o arquivo, não o conteúdo: a Meta continua reconhecendo o vídeo. O que conta como criativo diferente é o que muda na tela e no som."
     static let safeAreaHint = "Nas faixas vermelhas ficam o nome da página, a legenda e os botões da Meta. Deixe texto e logo fora delas."
@@ -264,6 +270,10 @@ struct VideoOptions: Codable, Equatable {
     var musicVolume = 40.0
     var levelSound = false
 
+    // 1.0.0-beta.34: acabamento
+    var voice = VideoVoice()
+    var film = VideoFilm()
+
     var cleanMetadata = true
     var quality: VideoQuality = .standard
     var rate: VideoRate = .keep
@@ -274,6 +284,7 @@ struct VideoOptions: Codable, Equatable {
     static let speedRange: ClosedRange<Double> = 0.5...2
     static let adjustRange: ClosedRange<Double> = -30...30
     static let zoomRange: ClosedRange<Double> = 100...150
+    static let amountRange: ClosedRange<Double> = 0...100
     static let logoSizeRange: ClosedRange<Double> = 5...60
     static let logoOpacityRange: ClosedRange<Double> = 10...100
     static let musicRange: ClosedRange<Double> = 5...100
@@ -303,6 +314,18 @@ struct VideoOptions: Codable, Equatable {
             }
         }
     }
+
+    /// Voz e som e Visual de filme juntos: o nível que os dois têm em comum, ou Personalizado.
+    var finish: VideoLevel {
+        get { voice.level == film.level ? voice.level : .custom }
+        set {
+            voice.level = newValue
+            film.level = newValue
+        }
+    }
+
+    /// O tratamento da voz precisa do som do próprio vídeo.
+    var usesVoice: Bool { mode == .edit && (sound == .keep || sound == .mix) && voice.level != .off }
 
     /// Capas em uso (só no modo Editar e com a chave ligada).
     var covers: [String] { mode == .edit && coverEnabled ? Array(coverFiles.prefix(Self.maxCovers)) : [] }
@@ -433,6 +456,8 @@ struct VideoOptions: Codable, Equatable {
         if musicFiles.isEmpty, let old = try? decoder.container(keyedBy: OldKeys.self).decodeIfPresent(String.self, forKey: .musicFile) { musicFiles = [old] }
         musicVolume = v(.musicVolume, musicVolume)
         levelSound = v(.levelSound, levelSound)
+        voice = v(.voice, voice)
+        film = v(.film, film)
         cleanMetadata = v(.cleanMetadata, cleanMetadata)
         quality = v(.quality, quality)
         rate = v(.rate, rate)

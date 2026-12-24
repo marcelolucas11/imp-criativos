@@ -33,6 +33,9 @@ targets:
       # 1.0.0-beta.33: fontes dos textos do Editor de vídeo (OFL), com a licença
       - path: Resources/Fonts
         buildPhase: resources
+      # 1.0.0-beta.34: texturas do Visual de filme e das letras (feitas por scripts/texturas.py)
+      - path: Resources/Textures
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: "IMP Criativos"
@@ -78,6 +81,7 @@ targets:
       - path: Sources/IMPCriativos/Pipeline/VideoTools.swift
       # 1.0.0-beta.33: textos na tela, relatório e presets
       - path: Sources/IMPCriativos/Pipeline/VideoText.swift
+      - path: Sources/IMPCriativos/Pipeline/VideoFinish.swift
       - path: Sources/IMPCriativos/Pipeline/VideoReport.swift
       - path: Sources/IMPCriativos/Pipeline/VideoPresets.swift
     settings:

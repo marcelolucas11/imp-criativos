@@ -318,6 +318,19 @@ public sealed class VideoBatch
         finally { if (!ReferenceEquals(flat, loaded)) flat.Dispose(); }
     }
 
+    /// <summary>A textura sai da biblioteca para a pasta temporária, de onde o FFmpeg consegue ler.</summary>
+    private static string TextureFile(VideoFilmTexture texture)
+    {
+        var file = Path.Combine(TempFolder, texture.File() + ".png");
+        lock (typeof(VideoTextures))
+        {
+            if (File.Exists(file)) return file;
+            File.WriteAllBytes(file, VideoTextures.Bytes(texture.File())
+                ?? throw new VideoFailure($"Não encontrei a textura {texture.Label()} no app. Instale o IMP Criativos de novo."));
+        }
+        return file;
+    }
+
     private readonly Dictionary<string, (string Png, int W, int H)> _drawings = new();
 
     /// <summary>Um texto desenhado em PNG no tamanho da saída. Null se não houver nada para mostrar.</summary>
@@ -375,6 +388,7 @@ public sealed class VideoBatch
         if (o.UsesLogo && o.LogoFile is string logo) s = s with { Logo = Image(logo, opaque: false).Png };
         foreach (var slot in VideoLabels.All<VideoTextSlot>())
             if (o.TextFor(version, slot) is string text && Drawing(text, slot, o, VideoPlan.Size(o, info)) is VideoTextPicture p) s.Texts.Add(p);
+        if (o.Mode == VideoMode.Edit && o.Film.UsedTexture is { } texture) s = s with { Film = TextureFile(texture) };
         if (o.MusicFor(version) is string music)
         {
             if (!File.Exists(music)) throw new VideoFailure("A trilha não está mais no lugar.");

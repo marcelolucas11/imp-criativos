@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import CoreText
+import ImageIO
 
 /// 1.0.0-beta.33: textos do Editor de vídeo. As opções e as contas são as mesmas de VideoText.cs (Windows); só o desenho das letras
 /// usa o que cada sistema oferece (CoreText aqui, SkiaSharp lá), com as mesmas fontes.
@@ -95,6 +96,10 @@ struct VideoTextLayer: Codable, Equatable {
     var color = RGBColor(r: 1, g: 1, b: 1)
     var gradient = false
     var color2 = RGBColor(r: 1, g: 0.8, b: 0.1)
+    /// Textura dentro das letras.
+    var textureLevel: VideoLevel = .off
+    var texture: VideoTextTexture = .metal
+    var textureAmount = 50.0
     /// Espaço a mais entre as letras, em % do tamanho.
     var spacing = 0.0
     /// Grossura do contorno, em % do tamanho.
@@ -163,6 +168,9 @@ struct VideoTextLayer: Codable, Equatable {
         color = v(.color, color)
         gradient = v(.gradient, gradient)
         color2 = v(.color2, color2)
+        textureLevel = v(.textureLevel, textureLevel)
+        texture = v(.texture, texture)
+        textureAmount = v(.textureAmount, textureAmount)
         spacing = v(.spacing, spacing)
         stroke = v(.stroke, stroke)
         strokeColor = v(.strokeColor, strokeColor)
@@ -269,6 +277,18 @@ enum VideoText {
         return made
     }
 
+    private static var skins: [VideoTextTexture: CGImage] = [:]
+
+    private static func load(_ texture: VideoTextTexture) -> CGImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = skins[texture] { return hit }
+        guard let url = VideoTextures.url(texture.file), let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let made = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        skins[texture] = made
+        return made
+    }
+
     private static func line(_ text: String, _ l: VideoTextLayer, _ base: CGFont, _ size: Double) -> (line: CTLine, width: Double) {
         let gap = size * l.spacing / 100
         let font = CTFontCreateWithGraphicsFont(base, size * 0.7 / l.font.cap, nil, nil)
@@ -346,6 +366,8 @@ enum VideoText {
             }
             rows.append(row)
         }
+        let depth = l.textureLevel.amount(l.textureAmount) / 100
+        let skin = depth > 0 ? load(l.texture) : nil
         if l.stroke > 0 {
             ctx.setStrokeColor(cg(l.strokeColor))
             ctx.setLineWidth(m.size * l.stroke / 100 * 2)
@@ -368,6 +390,20 @@ enum VideoText {
                 ctx.setFillColor(cg(l.color))
                 ctx.addPath(row.path)
                 ctx.fillPath()
+            }
+            if let skin, !row.path.isEmpty {
+                // a imagem tem a altura da linha, com folga para acentos e pernas, e se repete na horizontal
+                let high = m.size * 1.2, wide = high * Double(skin.width) / Double(skin.height)
+                ctx.saveGState()
+                ctx.addPath(row.path)
+                ctx.clip()
+                ctx.setAlpha(0.25 + 0.75 * depth)
+                var x = -m.width / 2 - m.size * 0.2
+                while x < m.width / 2 + m.size * 0.2 {
+                    ctx.draw(skin, in: CGRect(x: x, y: row.base - m.size * 0.25, width: wide, height: high))
+                    x += wide
+                }
+                ctx.restoreGState()
             }
             for e in row.emoji {
                 ctx.textMatrix = .identity

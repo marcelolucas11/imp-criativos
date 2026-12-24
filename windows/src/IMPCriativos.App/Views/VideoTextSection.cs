@@ -20,7 +20,7 @@ public sealed partial class VideoEditorView
     private static string TextStructure(VideoOptions o) => string.Join("/", VideoLabels.All<VideoTextSlot>().Select(slot =>
     {
         var l = o[slot];
-        return string.Join(",", l.Enabled, l.Texts.Count, l.Font, l.Uppercase, l.Gradient, l.Shadow, l.Box, l.Fade, l.Color, l.Color2, l.StrokeColor, l.BoxColor, StyleOpen.Contains(slot));
+        return string.Join(",", l.Enabled, l.Texts.Count, l.Font, l.Uppercase, l.Gradient, l.Shadow, l.Box, l.Fade, l.Color, l.Color2, l.StrokeColor, l.BoxColor, l.TextureLevel, l.Texture, StyleOpen.Contains(slot));
     }));
 
     // MARK: - Presets
@@ -116,6 +116,7 @@ public sealed partial class VideoEditorView
         rows.Add(ColorRow("Cor das letras", l.Color, (x, c) => x[slot].Color = c));
         rows.Add(Toggle("Degradê", l.Gradient, (x, v) => x[slot].Gradient = v));
         if (l.Gradient) rows.Add(ColorRow("Cor de baixo do degradê", l.Color2, (x, c) => x[slot].Color2 = c));
+        AddLetterTexture(rows, l, slot);
         rows.Add(SliderRow("Espaço entre letras", l.Spacing, VideoTextLayer.SpacingRange, 1, "{0:0}%", (x, v) => x[slot].Spacing = v));
         rows.Add(SliderRow("Contorno", l.Stroke, VideoTextLayer.StrokeRange, 0.5, "{0:0.0}%", (x, v) => x[slot].Stroke = v));
         rows.Add(ColorRow("Cor do contorno", l.StrokeColor, (x, c) => x[slot].StrokeColor = c));

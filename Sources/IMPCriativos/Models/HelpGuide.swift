@@ -74,6 +74,8 @@ enum HelpGuide {
                       "Para testar opções, use Mais um texto para testar, mais capas ou mais trilhas: o app grava uma versão para cada combinação, até 50 por vídeo, e mostra o total antes de processar.",
                       "Em Final, ponha o vídeo ou a imagem que entra depois de cada criativo.",
                       "Ajuste formato, corte, imagem, logo e som. Cada parte tem a sua chave.",
+                      "Em Acabamento, escolha Leve, Moderado ou Intenso para tratar a voz e dar o visual de filme de uma vez. Para acertar separado, use Voz e som e Visual de filme; em Personalizado cada efeito tem o seu controle.",
+                      "Em Estilo e tempo, Textura nas letras desenha metal, papel ou brilho dentro do texto.",
                       "Em Presets, salve as opções com um nome, por exemplo o do cliente, para aplicar de novo com um clique.",
                       "Clique em Assistir prévia para ver o resultado, escolha a pasta de saída e clique em Processar lote.",
                       "No fim, Relatório mostra o hash antes e depois e confere se os metadados saíram. A planilha relatorio.csv fica na pasta do lote.",

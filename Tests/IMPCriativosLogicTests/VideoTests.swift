@@ -162,7 +162,7 @@ final class VideoTests: XCTestCase {
     }
 
     @discardableResult
-    private func render(_ o: VideoOptions, main: String, cover: String? = nil, end: String? = nil, music: String? = nil, texts: [VideoTextPicture] = [],
+    private func render(_ o: VideoOptions, main: String, cover: String? = nil, end: String? = nil, music: String? = nil, texts: [VideoTextPicture] = [], film: String? = nil,
                         to name: String) async throws -> VideoPlan.Timeline {
         var s = VideoSources()
         s.main = main
@@ -173,6 +173,7 @@ final class VideoTests: XCTestCase {
         if let end { s.endInfo = try await VideoTools.probe(end) }
         s.music = music
         s.texts = texts
+        s.film = film
         try await VideoTools.run("ffmpeg", VideoPlan.render(o, s, to: path(name)))
         return try VideoPlan.plan(o, s)
     }
@@ -286,6 +287,168 @@ final class VideoTests: XCTestCase {
         for (name, expected) in [("a.mp4", ["vermelho", "azul"]), ("b.mp4", ["azul", "vermelho"])] {
             let left = try await point(name, 200, 900), right = try await point(name, 860, 900)
             XCTAssertEqual([left[5], right[5]], expected, name)
+        }
+    }
+
+    // MARK: 1.0.0-beta.34, voz, filme e textura das letras
+
+    /// Vídeo com um som feito aqui: `sound` recebe o segundo e devolve a amostra.
+    private func videoWith(_ name: String, _ seconds: Double, _ sound: (Double) -> Double) async throws -> String {
+        let n = Int(seconds * 48000)
+        var wav = Data("RIFF".utf8)
+        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { wav.append(contentsOf: $0) } }
+        put(Int32(36 + n * 2)); wav += Data("WAVEfmt ".utf8); put(Int32(16)); put(Int16(1)); put(Int16(1)); put(Int32(48000)); put(Int32(96000)); put(Int16(2)); put(Int16(16))
+        wav += Data("data".utf8); put(Int32(n * 2))
+        for i in 0..<n { put(Int16((min(max(sound(Double(i) / 48000), -1), 1) * 32767).rounded())) }
+        try wav.write(to: URL(fileURLWithPath: path(name + ".wav")))
+        try await VideoTools.run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=green:s=360x640:r=30:d=\(VideoPlan.n(seconds))", "-i", path(name + ".wav"),
+                                            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", path(name)])
+        return path(name)
+    }
+
+    private func samples(_ name: String) async throws -> [Int] {
+        let raw = [UInt8](try await VideoTools.run("ffmpeg", ["-v", "error", "-i", path(name), "-map", "0:a", "-c:a", "pcm_s16le", "-ac", "1", "-ar", "48000", "-f", "wav", "pipe:1"]))
+        let mark = Array("data".utf8)
+        let at = try XCTUnwrap((0..<raw.count - 8).first { Array(raw[$0..<$0 + 4]) == mark }) + 8
+        return stride(from: at, to: raw.count - 1, by: 2).map { Int(Int16(bitPattern: UInt16(raw[$0]) | UInt16(raw[$0 + 1]) << 8)) }
+    }
+
+    /// Volume de um trecho, em dB. Com `hz`, só o daquele tom.
+    private func level(_ x: [Int], _ from: Double, _ to: Double, hz: Double = 0) -> Double {
+        var re = 0.0, im = 0.0, sum = 0.0
+        let a = Int(from * 48000), b = min(Int(to * 48000), x.count)
+        for i in a..<b {
+            let v = Double(x[i]) / 32768, w = 2 * Double.pi * hz * Double(i) / 48000
+            sum += v * v
+            re += v * cos(w)
+            im += v * sin(w)
+        }
+        let n = Double(b - a)
+        return 20 * log10((hz > 0 ? (re * re + im * im).squareRoot() * 2 : (sum * n).squareRoot()) / n + 1e-9)
+    }
+
+    private func talk(_ t: Double) -> Double {
+        var v = 0.0
+        for k in 1...12 { v += sin(2 * Double.pi * 140 * Double(k) * t) / Double(k) }
+        return 0.12 * v
+    }
+
+    func testVoiceLosesHissAndStaysInSync() async throws {
+        try needsFFmpeg()
+        var seed: UInt64 = 7
+        func dice() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 40) / Double(1 << 24)
+        }
+        let main = try await videoWith("m.mp4", 5) { ($0 >= 2 && $0 < 3.5 ? talk($0) : 0) + (dice() - 0.5) * 0.02 }
+        try await render(VideoOptions(), main: main, to: "a.mp4")
+        let before = try await samples("a.mp4")
+        func first(_ x: [Int]) -> Int { x.indices.first { $0 >= 60000 && abs(x[$0]) > 2600 } ?? -99999 }
+        for strength in [VideoLevel.light, .intense] {
+            try await render(options { $0.voice.level = strength }, main: main, to: "b.mp4")
+            let after = try await samples("b.mp4")
+            let hiss = level(before, 0.8, 1.8) - level(after, 0.8, 1.8), voice = level(after, 2.3, 3.3) - level(before, 2.3, 3.3)
+            XCTAssertGreaterThan(hiss, 5, "\(strength)")
+            XCTAssertTrue((-3...8).contains(voice), "\(strength): \(voice)")
+            // a fala começa no mesmo instante
+            XCTAssertLessThanOrEqual(abs(first(after) - first(before)), 360, "\(strength)")
+            XCTAssertLessThanOrEqual(abs(after.count - before.count), 2100, "\(strength)")
+        }
+    }
+
+    func testMusicGoesDownWhileSomeoneTalks() async throws {
+        try needsFFmpeg()
+        let main = try await videoWith("m.mp4", 6) { $0 < 2.5 ? talk($0) : 0 }
+        let music = try await videoWith("t.mp4", 3) { 0.3 * sin(2 * Double.pi * 3000 * $0) }
+        var drops: [Double] = []
+        for strength in [VideoLevel.off, .light, .intense] {
+            try await render(options { $0.sound = .mix; $0.musicFiles = [music]; $0.voice.level = strength }, main: main, music: music, to: "o.mp4")
+            let x = try await samples("o.mp4")
+            drops.append(level(x, 4, 5, hz: 3000) - level(x, 1, 2, hz: 3000))
+        }
+        XCTAssertTrue(abs(drops[0]) < 1 && drops[1] > 3 && drops[2] > drops[1] + 2, "\(drops)")
+    }
+
+    func testFilmLookIsVisibleAndAlwaysTheSame() async throws {
+        try needsFFmpeg()
+        let main = try await video("m.mp4", "gray", "360x640", 0.5, sound: false)
+        func made(_ change: (inout VideoFilm) -> Void) async throws -> [UInt8] {
+            var o = VideoOptions()
+            change(&o.film)
+            let texture = try o.film.usedTexture.map { try XCTUnwrap(VideoTextures.url($0.file)).path }
+            try await render(o, main: main, film: texture, to: "o.mp4")
+            return [UInt8](try await VideoTools.run("ffmpeg", ["-v", "error", "-i", path("o.mp4"), "-map", "0:v", "-vf", "scale=270:480:flags=neighbor:in_color_matrix=bt709,format=rgb24",
+                                                               "-c:v", "rawvideo", "-f", "image2pipe", "pipe:1"]))
+        }
+        // os quadros que chegam ao compressor (a x264 pode variar um pouco quando bate no teto de bitrate)
+        func frames(_ change: (inout VideoFilm) -> Void) async throws -> String {
+            var o = VideoOptions()
+            change(&o.film)
+            var s = VideoSources()
+            s.main = main
+            s.info = try await VideoTools.probe(main)
+            s.film = o.film.usedTexture.flatMap { VideoTextures.url($0.file)?.path }
+            let a = try VideoPlan.render(o, s, to: path("o.mp4"))
+            let end = try XCTUnwrap(a.firstIndex(of: "-filter_complex")) + 2
+            try await VideoTools.run("ffmpeg", Array(a[..<end]) + ["-map", "[v]", "-f", "framemd5", path("o.txt")])
+            return try String(contentsOfFile: path("o.txt"), encoding: .utf8)
+        }
+        func mean(_ x: [UInt8], _ channel: Int) -> Double {
+            var sum = 0
+            for i in stride(from: channel, to: x.count, by: 3) { sum += Int(x[i]) }
+            return Double(sum) / Double(x.count / 3)
+        }
+        let clean = try await made { _ in }
+        for texture in VideoFilmTexture.allCases {
+            for strength in [VideoLevel.light, .intense] {
+                let x = try await made { $0.level = strength; $0.texture = texture }
+                XCTAssertEqual(x.count, clean.count)
+                guard x.count == clean.count else { return }
+                // muda à vista: vários níveis por pixel, em média
+                var change = 0
+                for i in x.indices { change += abs(Int(x[i]) - Int(clean[i])) }
+                XCTAssertGreaterThan(Double(change) / Double(x.count), 6, "\(texture) \(strength)")
+                XCTAssertGreaterThan(mean(x, 0), mean(x, 2) + 8, "quente puxa para o vermelho")
+                // nada é sorteado: repetir dá os mesmos quadros
+                if strength == .light {
+                    let once = try await frames { $0.level = strength; $0.texture = texture }
+                    let again = try await frames { $0.level = strength; $0.texture = texture }
+                    XCTAssertTrue(once.contains("0,") && once == again, "o mesmo vídeo saiu diferente")
+                }
+            }
+        }
+        let mono = try await made { $0.level = .moderate; $0.tint = .mono; $0.texture = .none }
+        XCTAssertEqual(mean(mono, 0), mean(mono, 2), accuracy: 2)
+    }
+
+    private func pixels(_ image: CGImage) throws -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &out, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        ctx.flush()
+        return out
+    }
+
+    func testLetterTextureChangesOnlyTheLetters() throws {
+        for texture in VideoTextTexture.allCases {
+            var l = layer(.title) { $0.color = RGBColor(r: 0.9, g: 0.7, b: 0.2); $0.stroke = 0; $0.shadow = false }
+            let plain = try XCTUnwrap(VideoText.draw("GANHE\nÇÃO", l, frame: .init(w: 1080, h: 1920), safe: true))
+            l.texture = texture
+            l.textureLevel = .intense
+            let made = try XCTUnwrap(VideoText.draw("GANHE\nÇÃO", l, frame: .init(w: 1080, h: 1920), safe: true))
+            XCTAssertEqual([plain.width, plain.height], [made.width, made.height])
+            guard plain.width == made.width, plain.height == made.height else { return }
+            let a = try pixels(plain), b = try pixels(made)
+            var changed = 0, inside = 0, leaked = 0
+            for i in stride(from: 0, to: a.count, by: 12) {
+                if a[i + 3] == 0 { leaked += b[i + 3] > 0 ? 1 : 0; continue }
+                if a[i + 3] < 255 { continue }
+                inside += 1
+                if (0..<3).reduce(0, { $0 + abs(Int(a[i + $1]) - Int(b[i + $1])) }) > 24 { changed += 1 }
+            }
+            XCTAssertEqual(leaked, 0, "\(texture)")
+            XCTAssertTrue(inside > 1000 && Double(changed) > Double(inside) * 0.4, "\(texture): \(changed) de \(inside)")
         }
     }
 

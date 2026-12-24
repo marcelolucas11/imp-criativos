@@ -74,6 +74,7 @@ Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘E
 - **Versões em lote:** capas × textos × trilhas, até 50 por vídeo, com o total antes de processar (`video_001_capa1_titulo2_trilha1.mp4`).
 - **Vídeo no final:** vídeo ou imagem, com corte seco, dissolver ou pelo preto.
 - **Formato:** 9:16, 4:5, 1:1, 16:9 ou original; Preencher, Fundo desfocado ou Cor sólida.
+- **Acabamento com botões de intensidade:** Voz e som (menos chiado, voz mais clara, trilha mais baixa na fala), Visual de filme (cor, vinheta, textura e grão) e textura nas letras.
 - **Corte, velocidade e duração máxima; brilho, contraste, saturação, tons médios, nitidez, zoom e espelhar; logo ou selo; trilha e volume nivelado.**
 - **Limpar hash e metadados** (ligado de fábrica), ou **Só limpar**, que copia imagem e som sem recodificar.
 - **Antes / Depois** com a área segura da Meta (14% em cima, 35% embaixo, 6% nos lados) e **Assistir prévia** dentro do app.

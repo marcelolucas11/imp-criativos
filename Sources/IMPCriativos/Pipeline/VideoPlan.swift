@@ -22,6 +22,8 @@ struct VideoSources {
     var logo: String?
     /// Textos desta versão, já desenhados.
     var texts: [VideoTextPicture] = []
+    /// Imagem da textura do Visual de filme.
+    var film: String?
     var music: String?
 }
 
@@ -50,7 +52,7 @@ enum VideoPlan {
     private static let posix = Locale(identifier: "en_US_POSIX")
     static func n(_ v: Double) -> String { String(format: "%.3f", locale: posix, v) }
     static func t(_ v: Double) -> String { String(format: "%.6f", locale: posix, v) }
-    private static func round(_ v: Double) -> Int { Int(v.rounded()) }
+    static func round(_ v: Double) -> Int { Int(v.rounded()) }
     private static func even(_ v: Double) -> Int { max(2, round(v / 2) * 2) }
     private static func evenUp(_ v: Double) -> Int { max(2, Int((v / 2 - 0.001).rounded(.up)) * 2) }
 
@@ -271,8 +273,36 @@ enum VideoPlan {
         return shape + "[\(output)t];[\(video)][\(output)t]overlay=(W-w)/2:\(n(room.top))+(\(n(room.height))-h)*\(n(p.layer.position / 100))\(enable)[\(output)]"
     }
 
-    /// Trecho principal enquadrado, com ajustes, logo e textos: `input` → [`output`].
-    private static func mainPicture(_ input: String, _ output: String, _ o: VideoOptions, _ s: VideoSources, _ w: Int, _ h: Int, logoInput: Int,
+    /// Visual de filme: cor e vinheta, textura e grão. A poeira muda de lugar 12 vezes por segundo, num passeio fixo.
+    private static func film(_ video: String, _ input: Int, _ output: String, _ f: VideoFilm, _ textured: Bool, _ w: Int, _ h: Int) -> (graph: String, last: String) {
+        var g = "", last = video
+        func step(_ filters: String, _ name: String) {
+            if filters.isEmpty { return }
+            g += ";[\(last)]\(filters)[\(output)\(name)]"
+            last = output + name
+        }
+        step(f.before, "f")
+        if textured, let kind = f.usedTexture {
+            let v = f.level.amount(f.textureAmount) / 100
+            var shape = "[\(input):v]format=rgba,colorchannelmixer=aa=\(n(kind == .dust ? 0.4 + 0.6 * v : 0.1 + 0.3 * v)),", place = "0:0"
+            if kind == .dust {
+                // a imagem (1440×2160) é maior que a tela, para sobrar espaço para o passeio
+                let k = max(Double(w) * 1.3 / 1440, Double(h) * 1.1 / 2160)
+                let tw = evenUp(1440 * k), th = evenUp(2160 * k)
+                shape += "scale=\(tw):\(th):flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva420p"
+                place = "x='-mod(floor(t*12)*137,\(tw - w))':y='-mod(floor(t*12)*331,\(th - h))'"
+            } else {
+                shape += "scale=\(w):\(h):force_original_aspect_ratio=increase:flags=lanczos:out_color_matrix=bt709:out_range=tv,crop=\(w):\(h),format=yuva420p"
+            }
+            g += ";\(shape)[\(output)m];[\(last)][\(output)m]overlay=\(place)[\(output)n]"
+            last = output + "n"
+        }
+        step(f.after, "o")
+        return (g, last)
+    }
+
+    /// Trecho principal enquadrado, com ajustes, visual de filme, logo e textos: `input` → [`output`].
+    private static func mainPicture(_ input: String, _ output: String, _ o: VideoOptions, _ s: VideoSources, _ w: Int, _ h: Int, logoInput: Int, filmInput: Int,
                                     texts: [(input: Int, picture: VideoTextPicture)], clock: Timeline?) -> String {
         var g = fit(input, output + "a", Size(w: s.info.width, h: s.info.height), s.info, o, w, h, before: turn(o))
         var last = output + "a"
@@ -281,6 +311,9 @@ enum VideoPlan {
             g += ";[\(last)]\(a)[\(output)c]"
             last = output + "c"
         }
+        let look = film(last, filmInput, output, o.film, s.film != nil, w, h)
+        g += look.graph
+        last = look.last
         if s.logo != nil {
             g += ";" + logo(last, "\(logoInput):v", output + "d", o, w, h)
             last = output + "d"
@@ -313,13 +346,14 @@ enum VideoPlan {
         let endIn = s.end.map { s.endInfo != nil ? add(["-i", $0]) : add(["-framerate", t.rate, "-i", $0]) }
         let logoIn = s.logo.map { add(["-i", $0]) } ?? -1
         let texts = s.texts.filter { span($0.layer, t.seconds(t.mainFrames)) != nil }.map { (input: add(["-i", $0.path]), picture: $0) }
+        let filmIn = s.film.map { add(["-i", $0]) } ?? -1
         let musicIn: Int? = o.usesMusic ? s.music.map { add(["-stream_loop", "-1", "-i", $0]) } : nil
 
         var g: [String] = []
         // imagem
         let speed = o.speed != 1 ? "setpts=PTS/\(n(o.speed))," : ""
         g.append("[\(mainIn):\(s.info.videoIndex)]\(speed)fps=\(t.rate):start_time=0[m0]")
-        g.append(mainPicture("m0", "m1", o, s, w, h, logoInput: logoIn, texts: texts, clock: t))
+        g.append(mainPicture("m0", "m1", o, s, w, h, logoInput: logoIn, filmInput: filmIn, texts: texts, clock: t))
         g.append("[m1]tpad=stop=-1:stop_mode=clone,trim=end_frame=\(t.mainFrames)[mv]")
         var body = "mv"
         if let coverIn {
@@ -361,7 +395,8 @@ enum VideoPlan {
             let bodyTime = Self.t(t.seconds(t.bodyFrames))
             if ownSound, let audio = s.info.audioIndex {
                 let tempo = o.speed != 1 ? ",atempo=\(n(o.speed))" : ""
-                g.append("[\(mainIn):\(audio)]\(soundShape)\(tempo),apad,atrim=end=\(Self.t(t.seconds(t.mainFrames)))[ma]")
+                let voice = o.usesVoice && !o.voice.filters.isEmpty ? "," + o.voice.filters : ""
+                g.append("[\(mainIn):\(audio)]\(soundShape)\(tempo)\(voice),apad,atrim=end=\(Self.t(t.seconds(t.mainFrames)))[ma]")
             } else {
                 g.append("anullsrc=r=48000:cl=stereo,atrim=end=\(Self.t(t.seconds(t.mainFrames)))[ma]")
             }
@@ -374,7 +409,14 @@ enum VideoPlan {
             if let musicIn {
                 let fadeAt = Self.t(max(0, t.seconds(t.bodyFrames) - 0.8))
                 g.append("[\(musicIn):a:0]\(soundShape),atrim=end=\(bodyTime),volume=\(n(o.musicVolume / 100)),afade=t=out:st=\(fadeAt):d=0.800[mu]")
-                g.append("[\(ba)][mu]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.950:level=disabled[xa]")
+                var music = "mu"
+                if ownSound, o.usesVoice, !o.voice.ducking.isEmpty {
+                    g.append("[\(ba)]asplit=2[vo][vk]")
+                    g.append("[mu][vk]\(o.voice.ducking)[md]")
+                    ba = "vo"
+                    music = "md"
+                }
+                g.append("[\(ba)][\(music)]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.950:level=disabled[xa]")
                 ba = "xa"
             }
             if let endIn {
@@ -493,7 +535,9 @@ enum VideoPlan {
                 a += ["-i", p.path]
                 texts.append((input: (s.logo == nil ? 1 : 2) + texts.count, picture: p))
             }
-            g = mainPicture("0:\(s.info.videoIndex)", "p", o, s, w, h, logoInput: 1, texts: texts, clock: nil)
+            let filmIn = (s.logo == nil ? 1 : 2) + texts.count
+            if let film = s.film { a += ["-i", film] }
+            g = mainPicture("0:\(s.info.videoIndex)", "p", o, s, w, h, logoInput: 1, filmInput: filmIn, texts: texts, clock: nil)
         }
         a += ["-filter_complex", g + ";[p]scale=in_color_matrix=bt709:in_range=tv,format=rgb24[v]", "-map", "[v]"]
         return a + pngOut
@@ -541,6 +585,8 @@ enum VideoPlan {
         if t.coverFrames > 0 { parts.append("capa de \(o.coverTime.label)") }
         if t.endFrames > 0 { parts.append("final de \(clock(t.seconds(t.endFrames)))") }
         if !s.texts.isEmpty { parts.append(s.texts.count == 1 ? "1 texto" : "\(s.texts.count) textos") }
+        if o.film.level != .off { parts.append("visual de filme") }
+        if o.usesVoice, s.info.hasAudio { parts.append("voz tratada") }
         if o.speed != 1 {
             var v = String(n(o.speed).dropLast())
             while v.hasSuffix("0") { v.removeLast() }

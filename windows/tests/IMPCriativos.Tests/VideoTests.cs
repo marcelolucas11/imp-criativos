@@ -350,6 +350,155 @@ public class VideoRenderTests : IDisposable
         Assert.Equal(("azul", "vermelho"), ((await Point(F("b.mp4"), 200, 900))[5], (await Point(F("b.mp4"), 860, 900))[5]));
     }
 
+    // 1.0.0-beta.34
+
+    /// <summary>Vídeo com um som feito aqui: <paramref name="sound"/> recebe o segundo e devolve a amostra.</summary>
+    private async Task<string> VideoWith(string name, double seconds, Func<double, double> sound)
+    {
+        var n = (int)(seconds * 48000);
+        using (var w = new BinaryWriter(File.Create(F(name + ".wav"))))
+        {
+            w.Write("RIFF"u8); w.Write(36 + n * 2); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(48000); w.Write(96000); w.Write((short)2); w.Write((short)16);
+            w.Write("data"u8); w.Write(n * 2);
+            for (var i = 0; i < n; i++) w.Write((short)Math.Round(Math.Clamp(sound(i / 48000.0), -1, 1) * 32767));
+        }
+        await VideoTools.Run("ffmpeg", new[]
+        {
+            "-v", "error", "-y", "-f", "lavfi", "-i", $"color=green:s=360x640:r=30:d={VideoPlan.N(seconds)}", "-i", F(name + ".wav"), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", F(name),
+        });
+        return F(name);
+    }
+
+    private static async Task<short[]> Samples(string file)
+    {
+        var raw = await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-i", file, "-map", "0:a", "-c:a", "pcm_s16le", "-ac", "1", "-ar", "48000", "-f", "wav", "pipe:1" });
+        var at = raw.AsSpan().IndexOf("data"u8) + 8;
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(raw.AsSpan(at, (raw.Length - at) / 2 * 2)).ToArray();
+    }
+
+    /// <summary>Volume de um trecho, em dB. Com <paramref name="hz"/>, só o daquele tom.</summary>
+    private static double Level(short[] x, double from, double to, double hz = 0)
+    {
+        double re = 0, im = 0, sum = 0;
+        int a = (int)(from * 48000), b = Math.Min((int)(to * 48000), x.Length);
+        for (var i = a; i < b; i++)
+        {
+            var v = x[i] / 32768.0;
+            sum += v * v;
+            re += v * Math.Cos(2 * Math.PI * hz * i / 48000);
+            im += v * Math.Sin(2 * Math.PI * hz * i / 48000);
+        }
+        return 20 * Math.Log10((hz > 0 ? Math.Sqrt(re * re + im * im) * 2 : Math.Sqrt(sum * (b - a))) / (b - a) + 1e-9);
+    }
+
+    private static double Talk(double t) => 0.12 * Enumerable.Range(1, 12).Sum(k => Math.Sin(2 * Math.PI * 140 * k * t) / k);
+
+    [Fact]
+    public async Task VoiceLosesHissAndStaysInSync()
+    {
+        if (!Ready) return;
+        var dice = new Random(7);
+        var main = await VideoWith("m.mp4", 5, t => (t is >= 2 and < 3.5 ? Talk(t) : 0) + (dice.NextDouble() - 0.5) * 0.02);
+        await Render(new VideoOptions(), new VideoSources { Main = main }, F("a.mp4"));
+        var before = await Samples(F("a.mp4"));
+        foreach (var level in new[] { VideoLevel.Light, VideoLevel.Intense })
+        {
+            await Render(new VideoOptions { Voice = new() { Level = level } }, new VideoSources { Main = main }, F("b.mp4"));
+            var after = await Samples(F("b.mp4"));
+            double hiss = Level(before, 0.8, 1.8) - Level(after, 0.8, 1.8), voice = Level(after, 2.3, 3.3) - Level(before, 2.3, 3.3);
+            Assert.True(hiss > 5, $"{level}: o chiado caiu {hiss:0.0} dB");
+            Assert.InRange(voice, -3, 8);
+            // a fala começa no mesmo instante
+            int First(short[] x) => Array.FindIndex(x, 60000, v => Math.Abs((int)v) > 2600);
+            Assert.InRange(First(after) - First(before), -360, 360);
+            Assert.InRange(after.Length - before.Length, -2100, 2100);
+        }
+    }
+
+    [Fact]
+    public async Task MusicGoesDownWhileSomeoneTalks()
+    {
+        if (!Ready) return;
+        var main = await VideoWith("m.mp4", 6, t => t < 2.5 ? Talk(t) : 0);
+        var music = await VideoWith("t.mp4", 3, t => 0.3 * Math.Sin(2 * Math.PI * 3000 * t));
+        var drops = new List<double>();
+        foreach (var level in new[] { VideoLevel.Off, VideoLevel.Light, VideoLevel.Intense })
+        {
+            await Render(new VideoOptions { Sound = VideoSound.Mix, MusicFiles = new() { music }, Voice = new() { Level = level } }, new VideoSources { Main = main, Music = music }, F("o.mp4"));
+            var x = await Samples(F("o.mp4"));
+            drops.Add(Level(x, 4, 5, 3000) - Level(x, 1, 2, 3000));
+        }
+        Assert.True(Math.Abs(drops[0]) < 1 && drops[1] > 3 && drops[2] > drops[1] + 2, string.Join(" / ", drops.Select(d => d.ToString("0.0"))));
+    }
+
+    [Fact]
+    public async Task FilmLookIsVisibleAndAlwaysTheSame()
+    {
+        if (!Ready) return;
+        var main = await Video("m.mp4", "gray", "360x640", 0.5, false);
+        async Task<byte[]> Made(VideoFilm film)
+        {
+            string? texture = null;
+            if (film.UsedTexture is { } used) File.WriteAllBytes(texture = F(used.File() + ".png"), VideoTextures.Bytes(used.File())!);
+            await Render(new VideoOptions { Film = film }, new VideoSources { Main = main, Film = texture }, F("o.mp4"));
+            return await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-i", F("o.mp4"), "-map", "0:v", "-vf", "scale=270:480:flags=neighbor:in_color_matrix=bt709,format=rgb24", "-c:v", "rawvideo", "-f", "image2pipe", "pipe:1" });
+        }
+        // os quadros que chegam ao compressor (a x264 pode variar um pouco quando bate no teto de bitrate)
+        async Task<string> Frames(VideoFilm film)
+        {
+            var s = new VideoSources { Main = main, Info = await VideoTools.Probe(main), Film = film.UsedTexture is { } used ? F(used.File() + ".png") : null };
+            var a = VideoPlan.Render(new VideoOptions { Film = film }, s, F("o.mp4"));
+            var graph = a.Take(a.IndexOf("-filter_complex") + 2).Concat(new[] { "-map", "[v]", "-f", "framemd5", F("o.txt") });
+            await VideoTools.Run("ffmpeg", graph);
+            return File.ReadAllText(F("o.txt"));
+        }
+        static double Mean(byte[] x, int channel) => Enumerable.Range(0, x.Length / 3).Average(i => (double)x[i * 3 + channel]);
+        var clean = await Made(new VideoFilm());
+        foreach (var texture in VideoLabels.All<VideoFilmTexture>())
+        foreach (var level in new[] { VideoLevel.Light, VideoLevel.Intense })
+        {
+            var film = new VideoFilm { Level = level, Texture = texture, Tint = VideoTint.Warm };
+            var x = await Made(film);
+            Assert.Equal(clean.Length, x.Length);
+            // muda à vista: vários níveis por pixel, em média
+            var change = x.Zip(clean, (a, b) => Math.Abs(a - b)).Average();
+            Assert.True(change > 6, $"{texture} {level}: {change:0.0}");
+            Assert.True(Mean(x, 0) > Mean(x, 2) + 8, "quente puxa para o vermelho");
+            // nada é sorteado: repetir dá os mesmos quadros
+            if (level != VideoLevel.Light) continue;
+            var once = await Frames(film);
+            Assert.Contains("0,", once);
+            Assert.Equal(once, await Frames(film));
+        }
+        var mono = await Made(new VideoFilm { Level = VideoLevel.Moderate, Tint = VideoTint.Mono, Texture = VideoFilmTexture.None });
+        Assert.InRange(Mean(mono, 0) - Mean(mono, 2), -2, 2);
+    }
+
+    [Fact]
+    public void LetterTextureChangesOnlyTheLetters()
+    {
+        foreach (var texture in VideoLabels.All<VideoTextTexture>())
+        {
+            var l = VideoPlanTests.Layer(VideoTextSlot.Title, x => { x.Color = new(0.9, 0.7, 0.2); x.Stroke = 0; x.Shadow = false; });
+            using var plain = VideoText.Draw("GANHE\nÇÃO", l, (1080, 1920), true)!;
+            l.Texture = texture;
+            l.TextureLevel = VideoLevel.Intense;
+            using var made = VideoText.Draw("GANHE\nÇÃO", l, (1080, 1920), true)!;
+            Assert.Equal((plain.Width, plain.Height), (made.Width, made.Height));
+            int changed = 0, inside = 0;
+            for (var y = 0; y < made.Height; y += 3)
+                for (var x = 0; x < made.Width; x += 3)
+                {
+                    SKColor a = plain.GetPixel(x, y), b = made.GetPixel(x, y);
+                    if (a.Alpha == 0) { Assert.Equal(0, b.Alpha); continue; }
+                    if (a.Alpha < 255) continue;
+                    inside++;
+                    if (Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue) > 24) changed++;
+                }
+            Assert.True(inside > 1000 && changed > inside * 0.4, $"{texture}: {changed} de {inside}");
+        }
+    }
+
     [Fact]
     public async Task ReportReadsHashesAndLeftovers()
     {

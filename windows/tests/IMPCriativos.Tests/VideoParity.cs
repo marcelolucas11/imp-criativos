@@ -62,8 +62,10 @@ public static class VideoParity
             VideoNames.Base(1, 1, new VideoOptions { Naming = VideoNaming.Original }, "Vídeo (final) 02", "_capa2"), VideoNames.Base(1, 1, new VideoOptions { Naming = VideoNaming.Original }, "日本"),
         });
         Beta33(o, infos, full);
+        Beta34(o, infos);
         var texts = new List<string>
         {
+            VideoLabels.FinishHint, VideoLabels.VoiceHint, VideoLabels.VoiceOffHint, VideoLabels.DuckHint, VideoLabels.FilmHint, VideoLabels.LetterHint,
             VideoLabels.TextHint, VideoLabels.TextSafeHint, VideoLabels.TextTimeHint, VideoLabels.MirrorHint, VideoLabels.ZoomHint, VideoLabels.MusicHint, VideoLabels.PresetHint, VideoLabels.ReportHint,
             VideoLabels.CoverHint, VideoLabels.CoverImageHint, VideoLabels.EndHint, VideoLabels.LogoHint, VideoLabels.LogoSafeHint, VideoLabels.LimitHint,
             VideoLabels.LevelHint, VideoLabels.CleanOnHint, VideoLabels.CleanOffHint, VideoLabels.SafeAreaHint,
@@ -81,6 +83,8 @@ public static class VideoParity
         texts.AddRange(VideoLabels.All<VideoRate>().Select(v => v.Label()));
         texts.AddRange(VideoLabels.All<VideoNaming>().Select(v => v.Label()));
         texts.AddRange(VideoLabels.All<VideoFont>().SelectMany(v => new[] { v.Label(), v.File(), VideoPlan.N(v.Cap()), VideoPlan.N(v.Pitch()) }));
+        texts.AddRange(VideoLabels.All<VideoFilmTexture>().SelectMany(v => new[] { v.Label(), v.File() }));
+        texts.AddRange(VideoLabels.All<VideoTextTexture>().SelectMany(v => new[] { v.Label(), v.File() }));
         texts.AddRange(VideoLabels.All<VideoTextSlot>().SelectMany(v => new[] { v.Label(), v.Hint(), v.Tag() }));
         o["video.textos"] = string.Join("\n", texts);
         var problems = new List<string>();
@@ -183,5 +187,49 @@ public static class VideoParity
         });
         var old = Json.Deserialize<VideoOptions>("""{"sound":"mix","musicFile":"/velha.mp3","title":{"enabled":true,"texts":["Oi"],"font":"hand"}}""")!;
         o["video.leitura"] = Lines(new[] { string.Join(",", old.Musics), string.Join(",", old.Written(VideoTextSlot.Title)), Raw(old.Title.Font), VideoPlan.N(old.Title.Size), old.TextSafe ? "true" : "false", VideoPlan.N(old.Zoom) });
+    }
+
+    /// <summary>1.0.0-beta.34: acabamento (voz, filme e textura das letras).</summary>
+    private static void Beta34(Dictionary<string, string> o, (string Name, VideoInfo Info)[] infos)
+    {
+        static string Lines(IEnumerable<string> a) => string.Join("\n", a);
+        var vertical = infos.First(i => i.Name == "vertical").Info;
+        var title = Layer(VideoTextSlot.Title, l => l.Texts = new() { "GANHE", " ", "JOGUE\nJÁ" });
+        foreach (var level in VideoLabels.All<VideoLevel>())
+        {
+            var voice = new VideoVoice { Level = level, Denoise = 33, Clarity = 0, Duck = 140 };
+            VideoFilm Film(VideoTint tint, VideoFilmTexture texture) => new() { Level = level, Tint = tint, Texture = texture, TintAmount = 12, Vignette = 100, TextureAmount = 71, Grain = 9 };
+            o[$"video.acabamento.{Raw(level)}"] = Lines(new[] { level.Label(), voice.Filters, voice.Ducking }.Concat(VideoLabels.All<VideoTint>().Select(tint =>
+            {
+                var f = Film(tint, VideoFilmTexture.Dust);
+                return tint.Label() + "|" + f.Before + "|" + f.After;
+            })));
+            foreach (var texture in VideoLabels.All<VideoFilmTexture>())
+            foreach (var format in new[] { VideoFormat.Story, VideoFormat.Wide, VideoFormat.Square })
+            {
+                var square = format == VideoFormat.Square;
+                var x = new VideoOptions
+                {
+                    Format = format, Sound = format == VideoFormat.Wide ? VideoSound.Keep : VideoSound.Mix, MusicFiles = new() { "/t.mp3" }, Voice = voice, Film = Film(VideoTint.Cold, texture), Title = title,
+                    Speed = 1.2, Contrast = 5, CoverEnabled = square, CoverFiles = square ? new() { "/c.png" } : new(),
+                };
+                var s = new VideoSources
+                {
+                    Main = "/m.mp4", Info = vertical, Logo = format == VideoFormat.Story ? "/l.png" : null, Music = "/t.mp3", Film = x.Film.UsedTexture is { } used ? "/" + used.File() + ".png" : null,
+                    Cover = square ? "/c.png" : null, CoverSize = (100, 100), Texts = new() { new() { Path = "/t1.png", Size = (901, 233), Layer = title, Slot = VideoTextSlot.Title } },
+                };
+                o[$"video.filme.{Raw(level)}.{Raw(texture)}.{Raw(format)}"] = Lines(VideoPlan.Render(x, s, "/o.mp4", preview: format == VideoFormat.Wide)) + "\n--\n"
+                    + Lines(VideoPlan.ResultFrame(VideoMoment.Main, x, s, 1)) + "\n--\n" + VideoPlan.Describe(x, s);
+            }
+        }
+        var both = new VideoOptions { Finish = VideoLevel.Intense };
+        var apart = both.Clone();
+        apart.Film.Level = VideoLevel.Light;
+        var kept = Json.Deserialize<VideoOptions>("""{"voice":{"level":"custom","duck":7},"film":{"level":"light","tint":"mono","grain":3},"title":{"textureLevel":"intense","texture":"glitter"}}""")!;
+        o["video.acabamento.regras"] = Lines(new[]
+        {
+            Raw(both.Voice.Level), Raw(both.Film.Level), Raw(both.Finish), Raw(apart.Finish), Raw(new VideoOptions().Finish), both.UsesVoice ? "true" : "false", Raw(kept.Voice.Level), VideoPlan.N(kept.Voice.Duck),
+            VideoPlan.N(kept.Voice.Denoise), Raw(kept.Film.Tint), VideoPlan.N(kept.Film.Grain), Raw(kept.Film.Texture), Raw(kept.Title.TextureLevel), Raw(kept.Title.Texture), Raw(kept.Finish),
+        });
     }
 }

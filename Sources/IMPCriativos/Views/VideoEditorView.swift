@@ -105,15 +105,22 @@ struct VideoEditorView: View {
                 hint(o.mode.hint)
             }
             if o.mode == .edit {
-                presetSection
-                formatSection
-                coverSection
-                textSection
-                endSection
-                cutSection
-                pictureSection
-                logoSection
-                soundSection
+                Group {
+                    presetSection
+                    finishSection
+                    formatSection
+                    coverSection
+                    textSection
+                    endSection
+                }
+                Group {
+                    cutSection
+                    pictureSection
+                    filmSection
+                    logoSection
+                    soundSection
+                    voiceSection
+                }
             }
             outputSection
         }
@@ -275,7 +282,7 @@ struct VideoEditorView: View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func segmented<T: Hashable & Identifiable>(_ title: String, _ value: Binding<T>, _ all: [T], label: @escaping (T) -> String) -> some View {
+    func segmented<T: Hashable & Identifiable>(_ title: String, _ value: Binding<T>, _ all: [T], label: @escaping (T) -> String) -> some View {
         Picker(title, selection: value) {
             ForEach(all) { Text(label($0)).tag($0) }
         }
