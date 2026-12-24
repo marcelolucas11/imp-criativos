@@ -22,7 +22,7 @@ public sealed partial class VideoEditorView
                 {
                     if (at < 0) x.TrimStart = v;
                     else if (at < x.MoreStarts.Count) x.MoreStarts[at] = v;
-                })));
+                }, o.MoreStarts.Count == 0 ? 92 : 46)));
         }
         rows.Add(More("Mais uma abertura para testar", o.MoreStarts.Count < VideoOptions.MaxOpenings - 1, x => x.MoreStarts.Add(x.NextStart)));
         rows.Add(U.Caption(VideoLabels.OpeningHint));
@@ -35,7 +35,7 @@ public sealed partial class VideoEditorView
                 {
                     if (at < 0) x.Speed = v;
                     else if (at < x.MoreSpeeds.Count) x.MoreSpeeds[at] = v;
-                })));
+                }, o.MoreSpeeds.Count == 0 ? 92 : 46)));
         }
         rows.Add(More("Mais um ritmo para testar", o.MoreSpeeds.Count < VideoOptions.MaxPaces - 1, x => x.MoreSpeeds.Add(x.NextSpeed)));
         rows.Add(U.Caption(VideoLabels.PaceHint));

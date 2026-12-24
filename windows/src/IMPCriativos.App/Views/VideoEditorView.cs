@@ -213,7 +213,7 @@ public sealed partial class VideoEditorView : Page
 
     private static string Fmt(string format, double v) => string.Format(CultureInfo.InvariantCulture, format, v).Replace(".", ",");
 
-    private UIElement SliderRow(string title, double value, (double Lo, double Hi) range, double step, string format, Action<VideoOptions, double> set)
+    private UIElement SliderRow(string title, double value, (double Lo, double Hi) range, double step, string format, Action<VideoOptions, double> set, double valueWidth = 92)
     {
         var label = U.Caption(Fmt(format, value));
         var s = U.Slider(range.Lo, range.Hi, value, v =>
@@ -222,7 +222,7 @@ public sealed partial class VideoEditorView : Page
             label.Text = Fmt(format, v);
             Edit(o => set(o, v), rebuild: false);
         }, step);
-        return Kit.SliderRow(title, s, label);
+        return Kit.SliderRow(title, s, label, valueWidth);
     }
 
     private CheckBox Toggle(string text, bool value, Action<VideoOptions, bool> set, string? hint = null, Brush? hintColor = null)

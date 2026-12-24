@@ -406,7 +406,7 @@ public static class SmokeTest
             Check(ClickButton(window, "9:16") && editor.Options.Format == VideoFormat.Story, "clicar em 9:16 volta o formato");
             await Pump(400);
             var part = 0;
-            foreach (var at in new[] { 0.16, 0.32, 0.48, 0.64, 0.8 })
+            foreach (var at in new[] { 0.16, 0.36, 0.48, 0.61, 0.8 })
             {
                 Scroll(window, at);
                 await Pump(400);
