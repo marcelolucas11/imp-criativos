@@ -68,6 +68,7 @@ windows/
 | `Pipeline/VideoOptions.swift`, `VideoPlan.swift` | `Core/Video/VideoOptions.cs`, `VideoPlan.cs` | beta.32: Editor de vídeo; argumentos do FFmpeg idênticos (paridade) |
 | `Pipeline/VideoText.swift`, `VideoPresets.swift`, `VideoReport.swift` | `Core/Video/VideoText.cs`, `VideoPresets.cs`, `VideoReport.cs` | beta.33: contas, regras e planilha idênticas (paridade); letras em CoreText → SkiaSharp, com as mesmas fontes |
 | `Pipeline/VideoFinish.swift`, `Views/VideoFinishSection.swift` | `Core/Video/VideoFinish.cs`, `App/Views/VideoFinishSection.cs` | beta.34: níveis, voz, filme e texturas; filtros idênticos (paridade) |
+| `Pipeline/VideoVersions.swift`, `Views/VideoVersionsSection.swift` | `Core/Video/VideoVersions.cs`, `App/Views/VideoVersionsSection.cs` | beta.35: aberturas, ritmos e sorteio de combinações; contas idênticas (paridade) |
 | `Views/VideoTextSection.swift`, `VideoReportSheet.swift` | `App/Views/VideoTextSection.cs`, `VideoReportWindow.cs` | beta.33: textos, presets e relatório |
 | `Pipeline/VideoTools.swift`, `VideoBatch.swift` | `Core/Video/VideoTools.cs`, `VideoBatch.cs` | `ffmpeg.exe` e `ffprobe.exe` ao lado do app |
 | `Views/VideoEditorView.swift`, `VideoPreviewSheet.swift` | `App/Views/VideoEditorView.cs`, `VideoPreviewWindow.cs` | player: AVKit → `MediaElement` (com botão para abrir no player do Windows) |
@@ -157,6 +158,7 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 - [x] Prompts de variação, antes Clientes (O que remover, eixos, Rodízio, Catálogo, Meus eixos, importar/exportar)
 - [x] Camuflador
 - [x] beta.32: Editor de vídeo (lote, capa, final, limpeza, prévia, Assistir prévia) nos dois lados, com os mesmos testes
+- [x] beta.35: aberturas, ritmos, sorteio com seed, entrada animada dos textos e colunas do relatório nos dois lados
 - [x] beta.34: voz e som, visual de filme e textura nas letras, com botões de intensidade nos dois lados
 - [x] beta.33: textos na tela, versões em lote, presets, relatório, zoom, espelhar e tons médios nos dois lados
 - [x] Inspecionar Antes / Depois

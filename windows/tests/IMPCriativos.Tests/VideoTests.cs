@@ -144,6 +144,46 @@ public class VideoPlanTests
         o.Sound = VideoSound.Mix;
         o.MusicFiles = new() { "a.mp3", "b.mp3" };
         Assert.Contains("100 versões", o.Missing);
+        // 1.0.0-beta.35: o sorteio resolve o excesso
+        o.Draw = true;
+        Assert.Null(o.Missing);
+        Assert.Equal((10, 100), (o.VersionList.Count, o.Combinations));
+    }
+
+    // 1.0.0-beta.35
+
+    [Fact]
+    public void DrawRepeatsWithTheSameSeedAndShowsEveryOption()
+    {
+        var sizes = new[] { 3, 4, 2, 3, 1, 1, 2 };
+        var different = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            var picked = VideoDraw.Pick(sizes, 9, $"s{i}", i);
+            Assert.Equal(picked, VideoDraw.Pick(sizes, 9, $"s{i}", i));
+            Assert.Equal(9, picked.Distinct().Count());
+            Assert.All(picked, n => Assert.InRange(n, 0, 143));
+            if (!picked.SequenceEqual(VideoDraw.Pick(sizes, 9, $"s{i}", i + 1))) different++;
+            for (int c = sizes.Length - 1, step = 1; c >= 0; step *= sizes[c], c--)
+                Assert.Equal(sizes[c], picked.Select(n => n / step % sizes[c]).Distinct().Count());
+        }
+        // cada vídeo da lista tem o seu sorteio
+        Assert.True(different > 35, $"{different} de 40");
+        Assert.Equal(Enumerable.Range(0, 6), VideoDraw.Pick(new[] { 2, 3 }, 50, "x", 0));
+        Assert.Matches("^[1-9][0-9]{5}$", VideoDraw.NewSeed());
+    }
+
+    [Fact]
+    public void OpeningsAndPacesBecomeVersions()
+    {
+        var o = new VideoOptions { TrimStart = 1, MoreStarts = new() { 1.2, 4 }, Speed = 1, MoreSpeeds = new() { 1.3 } };
+        Assert.Equal("4 versões (2 aberturas × 2 ritmos)", o.VersionsText);
+        Assert.Equal(new[] { "_abertura1_ritmo1", "_abertura1_ritmo2", "_abertura2_ritmo1", "_abertura2_ritmo2" }, o.VersionList.Select(v => VideoNames.Tail(o, v)));
+        var last = o.Resolved(o.Version(4, 0));
+        Assert.Equal((4, 1.3, 1), (last.TrimStart, last.Speed, last.Versions));
+        Assert.Equal((1, 6), (o.TrimStart, o.NextStart));
+        o.Mode = VideoMode.Clean;
+        Assert.Equal(1, o.Versions);
     }
 
     [Fact]
@@ -348,6 +388,74 @@ public class VideoRenderTests : IDisposable
         await Render(new VideoOptions { Mirror = true, Zoom = 130 }, new VideoSources { Main = F("m.mp4") }, F("b.mp4"));
         Assert.Equal(("vermelho", "azul"), ((await Point(F("a.mp4"), 200, 900))[5], (await Point(F("a.mp4"), 860, 900))[5]));
         Assert.Equal(("azul", "vermelho"), ((await Point(F("b.mp4"), 200, 900))[5], (await Point(F("b.mp4"), 860, 900))[5]));
+    }
+
+    // 1.0.0-beta.35
+
+    [Fact]
+    public async Task EachVersionStartsAndRunsAsChosen()
+    {
+        if (!Ready) return;
+        await VideoTools.Run("ffmpeg", new[]
+        {
+            "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=360x640:r=30:d=1", "-f", "lavfi", "-i", "color=blue:s=360x640:r=30:d=1", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", F("m.mp4"),
+        });
+        var o = new VideoOptions { MoreStarts = new() { 1.5 }, MoreSpeeds = new() { 2 } };
+        var made = new List<string>();
+        foreach (var v in o.VersionList)
+        {
+            await Render(o.Resolved(v), new VideoSources { Main = F("m.mp4") }, F("o.mp4"));
+            var frames = await Frames(F("o.mp4"));
+            made.Add($"{frames.Count} {Main(frames[0])} {Main(frames[^1])}");
+        }
+        Assert.Equal(new[] { "60 vermelho azul", "30 vermelho azul", "15 azul azul", "8 azul azul" }, made);
+    }
+
+    [Fact]
+    public async Task AnimatedTextArrivesAndStaysStill()
+    {
+        if (!Ready) return;
+        var main = await Video("m.mp4", "green", "360x640", 4, false);
+        // (entrada, ponto por onde o texto só passa)
+        foreach (var (entry, x, y) in new[] { (VideoTextEntry.Slide, 100, 750), (VideoTextEntry.Bounce, 540, 630) })
+        {
+            var layer = VideoPlanTests.Layer(VideoTextSlot.Call, l => { l.Texts = new() { "x" }; l.Start = 1; l.Entry = entry; l.Position = 50; });
+            var s = new VideoSources { Main = main, Texts = new() { new() { Path = Picture("t.png", SKColors.Red, 300, 200), Size = (300, 200), Layer = layer, Slot = VideoTextSlot.Call } } };
+            await Render(new VideoOptions(), s, F("o.mp4"));
+            var middle = await Point(F("o.mp4"), 540, 750);
+            var way = await Point(F("o.mp4"), x, y);
+            Assert.Equal((120, 120), (middle.Count, way.Count));
+            Assert.All(middle.Take(30), c => Assert.Equal("verde", c));
+            Assert.All(middle.Skip(57), c => Assert.Equal("vermelho", c));
+            Assert.Contains("vermelho", way.Skip(30).Take(26));
+            Assert.All(way.Skip(57), c => Assert.Equal("verde", c));
+        }
+    }
+
+    [Fact]
+    public async Task OddSizesAndSilentVideosWork()
+    {
+        if (!Ready) return;
+        foreach (var (w, h, sound) in new[] { (607, 1079, false), (853, 481, true) })
+        {
+            var a = new List<string> { "-v", "error", "-y", "-f", "lavfi", "-i", $"color=green:s={w}x{h}:r=30:d=0.5,format=yuv444p" };
+            if (sound) a.AddRange(new[] { "-f", "lavfi", "-i", "sine=440:d=0.5", "-c:a", "aac" });
+            a.AddRange(new[] { "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv444p", F("m.mp4") });
+            await VideoTools.Run("ffmpeg", a);
+            var info = await VideoTools.Probe(F("m.mp4"));
+            Assert.Equal((w, h, sound), (info.Width, info.Height, info.HasAudio));
+            foreach (var format in new[] { VideoFormat.Original, VideoFormat.Story })
+            foreach (var fit in VideoLabels.All<VideoFit>())
+            {
+                var o = new VideoOptions { Format = format, Fit = fit, Zoom = 113 };
+                await Render(o, new VideoSources { Main = F("m.mp4") }, F("o.mp4"));
+                var r = await VideoTools.Probe(F("o.mp4"));
+                Assert.Equal((0, 0, sound), (r.Width % 2, r.Height % 2, r.HasAudio));
+                Assert.Equal(VideoPlan.Size(o, info), (r.Width, r.Height));
+                Assert.InRange(r.Duration, 0.45, 0.55);
+            }
+        }
     }
 
     // 1.0.0-beta.34

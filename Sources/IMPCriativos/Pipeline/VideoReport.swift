@@ -15,6 +15,11 @@ struct VideoReportRow: Identifiable, Equatable, Sendable {
     var leftovers: [String] = []
     /// Por que a conferência não terminou, ou nil.
     var problem: String?
+    /// 1.0.0-beta.35: o que esta versão usou, na ordem de `VideoReport.columns`.
+    var applied: [String] = []
+
+    /// "Capa: a.png · Abertura: 3,5 s · …", para a janela do relatório.
+    var choices: String { zip(VideoReport.columns, applied).filter { !$0.1.isEmpty }.map { "\($0.0): \($0.1)" }.joined(separator: " · ") }
 
     var newHash: Bool { problem == nil && before.sha256 != after.sha256 && before.md5 != after.md5 }
     var fine: Bool { newHash && (!cleaned || leftovers.isEmpty) }
@@ -33,6 +38,23 @@ struct VideoHashes: Equatable, Sendable {
 
 enum VideoReport {
     static let fileName = "relatorio.csv"
+
+    /// Colunas com o que cada versão usou, depois das de hash e metadados.
+    static let columns = ["Seed", "Capa", "Abertura", "Velocidade", "Título", "Chamada", "CTA", "Trilha", "Final", "Ajustes"]
+
+    /// O que a versão `v` do vídeo na posição `index` usou, na ordem de `columns`.
+    static func applied(_ o: VideoOptions, _ v: VideoVersion, index: Int) -> [String] {
+        func file(_ path: String?) -> String { path?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "" }
+        func line(_ slot: VideoTextSlot) -> String {
+            (o.text(v, slot) ?? "").replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ")
+        }
+        let r = o.resolved(v)
+        if o.mode == .clean { return columns.indices.map { $0 == columns.count - 1 ? VideoPlan.adjustments(r) : "" } }
+        return [
+            o.drawing ? "\(VideoDraw.clean(o.seed)) (vídeo \(index + 1))" : "", file(o.cover(v, index: index)), "\(VideoPlan.plain(r.trimStart)) s", "\(VideoPlan.plain(r.speed))×",
+            line(.title), line(.call), line(.cta), file(o.music(v)), o.usesEnd ? file(o.endFile) : "", VideoPlan.adjustments(r),
+        ]
+    }
 
     /// Lê o arquivo em pedaços: vídeo grande não vai inteiro para a memória.
     static func hashes(_ path: String) throws -> VideoHashes {
@@ -84,12 +106,15 @@ enum VideoReport {
     /// Planilha do lote (ponto e vírgula, como o Excel em português espera).
     static func csv(_ rows: [VideoReportRow]) -> String {
         func cell(_ s: String) -> String {
-            // aspas, ponto e vírgula e quebra de linha precisam de aspas em volta
-            s.contains { "\";\n\r".contains($0) } ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+            // aspas, ponto e vírgula e quebra de linha precisam de aspas em volta; texto que começa como fórmula ganha um apóstrofo para o Excel não calcular
+            let s = "=+-@".contains(s.first ?? " ") ? "'" + s : s
+            return s.contains { "\";\n\r".contains($0) } ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
         }
-        var lines = ["Original;Arquivo novo;SHA-256 original;SHA-256 novo;MD5 original;MD5 novo;Hash novo;Metadados"]
+        var lines = ["Original;Arquivo novo;SHA-256 original;SHA-256 novo;MD5 original;MD5 novo;Hash novo;Metadados;" + columns.joined(separator: ";")]
         for r in rows {
-            lines.append([r.source, r.output, r.before.sha256, r.after.sha256, r.before.md5, r.after.md5, r.newHash ? "sim" : "não", r.metadata].map(cell).joined(separator: ";"))
+            let used = columns.indices.map { $0 < r.applied.count ? r.applied[$0] : "" }
+            let base = [r.source, r.output, r.before.sha256, r.after.sha256, r.before.md5, r.after.md5, r.newHash ? "sim" : "não", r.metadata]
+            lines.append((base + used).map(cell).joined(separator: ";"))
         }
         return "\u{FEFF}" + lines.joined(separator: "\r\n") + "\r\n"
     }

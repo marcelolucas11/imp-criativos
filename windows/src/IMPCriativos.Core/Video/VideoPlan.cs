@@ -42,6 +42,12 @@ public static class VideoPlan
     // MARK: - Números
 
     internal static string N(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
+    /// <summary>Número curto para textos: 1,15 · 0,5 · 2.</summary>
+    public static string Plain(double v)
+    {
+        var s = N(v).TrimEnd('0').TrimEnd('.').Replace(".", ",");
+        return s == "-0" ? "0" : s;
+    }
     internal static string T(double v) => v.ToString("F6", CultureInfo.InvariantCulture);
     internal static int Round(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
     private static int Even(double v) => Math.Max(2, Round(v / 2) * 2);
@@ -264,19 +270,26 @@ public static class VideoPlan
         var k = w / (double)Math.Max(full.W, 1);
         var room = VideoText.Area((w, h), o.TextSafe);
         var shape = $"[{input}:v]format=rgba,scale={Even(p.Size.W * k)}:{Even(p.Size.H * k)}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva420p";
-        var enable = "";
+        string enable = "", x = "(W-w)/2", y = $"{N(room.Top)}+({N(room.Height)}-h)*{N(p.Layer.Position / 100)}";
         if (clock != null && Span(p.Layer, clock.Seconds(clock.MainFrames)) is { } span)
         {
             var (from, to) = span;
             var ends = p.Layer.Seconds > 0 && to < clock.Seconds(clock.MainFrames);
-            if (p.Layer.Fade)
+            // o salto surge no meio da tela: uma passagem curta tira o aparecimento seco
+            var soft = p.Layer.Fade ? 0.3 : p.Layer.Entry == VideoTextEntry.Bounce ? 0.15 : 0;
+            if (soft > 0)
             {
-                shape += $",loop=loop=-1:size=1:start=0,fps={clock.Rate},trim=end_frame={clock.MainFrames},fade=t=in:st={T(from)}:d=0.300:alpha=1";
-                if (ends) shape += $",fade=t=out:st={T(Math.Max(from, to - 0.3))}:d=0.300:alpha=1";
+                shape += $",loop=loop=-1:size=1:start=0,fps={clock.Rate},trim=end_frame={clock.MainFrames},fade=t=in:st={T(from)}:d={N(soft)}:alpha=1";
+                if (ends && p.Layer.Fade) shape += $",fade=t=out:st={T(Math.Max(from, to - 0.3))}:d=0.300:alpha=1";
             }
             if (from > 0 || ends) enable = $":enable='gte(t,{T(from)})" + (ends ? $"*lt(t,{T(to)})'" : "'");
+            var u = $"(t-{T(from)})";
+            // meio segundo, freando até parar no lugar
+            if (p.Layer.Entry == VideoTextEntry.Slide) x = $"'(W-w)/2-(W+w)/2*pow(1-clip({u}/0.500,0,1),3)'";
+            // cai de 12% da altura e quica duas vezes, cada vez menos, até 0,833 s
+            if (p.Layer.Entry == VideoTextEntry.Bounce) y = $"'{y}-{N(h * 0.12)}*between({u},0,0.833)*exp(-4*{u})*abs(cos(9.425*{u}))'";
         }
-        return shape + $"[{output}t];[{video}][{output}t]overlay=(W-w)/2:{N(room.Top)}+({N(room.Height)}-h)*{N(p.Layer.Position / 100)}{enable}[{output}]";
+        return shape + $"[{output}t];[{video}][{output}t]overlay={x}:{y}{enable}[{output}]";
     }
 
     /// <summary>Visual de filme: cor e vinheta, textura e grão. A poeira muda de lugar 12 vezes por segundo, num passeio fixo.</summary>
@@ -646,8 +659,43 @@ public static class VideoPlan
         if (s.Texts.Count > 0) parts.Add(s.Texts.Count == 1 ? "1 texto" : $"{s.Texts.Count} textos");
         if (o.Film.Level != VideoLevel.Off) parts.Add("visual de filme");
         if (o.UsesVoice && s.Info.HasAudio) parts.Add("voz tratada");
-        if (o.Speed != 1) parts.Add($"{N(o.Speed)[..^1].TrimEnd('0').TrimEnd('.').Replace(".", ",")}×");
+        if (o.Speed != 1) parts.Add($"{Plain(o.Speed)}×");
         parts.Add(o.CleanMetadata ? "sem metadados" : "com os metadados do original");
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>1.0.0-beta.35: o que foi ajustado, com os valores, em uma linha do relatório. Recebe as opções já com a abertura e o ritmo da versão.</summary>
+    public static string Adjustments(VideoOptions o)
+    {
+        if (o.Mode == VideoMode.Clean) return "só limpeza, sem recodificar";
+        static string Signed(double v) => (v > 0 ? "+" : "−") + Plain(Math.Abs(v)) + "%";
+        var parts = new List<string> { $"formato {o.Format.Label()}", o.Fit.Label().ToLowerInvariant() };
+        if (o.TrimEnd > 0) parts.Add($"{Plain(o.TrimEnd)} s a menos no fim");
+        if (o.Limit != VideoLimit.None) parts.Add($"até {o.Limit.Label()}");
+        foreach (var (name, v) in new[] { ("brilho", o.Brightness), ("contraste", o.Contrast), ("saturação", o.Saturation), ("tons médios", o.Gamma) })
+            if (v != 0) parts.Add($"{name} {Signed(v)}");
+        if (o.Sharpen) parts.Add("mais nitidez");
+        if (o.Zoom > 100) parts.Add($"zoom {Plain(o.Zoom)}%");
+        if (o.Mirror) parts.Add("espelhado");
+        var f = o.Film;
+        if (f.Level != VideoLevel.Off)
+        {
+            var own = f.Level == VideoLevel.Custom ? $", cor {Plain(f.TintAmount)}, vinheta {Plain(f.Vignette)}, textura {Plain(f.TextureAmount)}, grão {Plain(f.Grain)}" : "";
+            parts.Add($"visual de filme {f.Level.Label()} ({f.Tint.Label()}, {f.Texture.Label()}{own})");
+        }
+        if (o.UsesVoice)
+        {
+            var own = o.Voice.Level == VideoLevel.Custom ? $" (chiado {Plain(o.Voice.Denoise)}, clareza {Plain(o.Voice.Clarity)}, trilha {Plain(o.Voice.Duck)})" : "";
+            parts.Add($"voz e som {o.Voice.Level.Label()}{own}");
+        }
+        foreach (var slot in VideoLabels.All<VideoTextSlot>())
+            if (o.Written(slot).Count > 0 && o[slot].Entry != VideoTextEntry.None) parts.Add($"{slot.Label()} com entrada {o[slot].Entry.Label()}");
+        if (o.UsesLogo) parts.Add("logo ou selo");
+        parts.Add(o.Sound == VideoSound.Mute ? "sem som" : $"som: {o.Sound.Label()}" + (o.UsesMusic ? $" a {Plain(o.MusicVolume)}%" : ""));
+        if (o.LevelSound && o.Sound != VideoSound.Mute) parts.Add("volume nivelado");
+        if (o.Rate == VideoRate.Fps30) parts.Add("30 fps");
+        parts.Add($"qualidade {o.Quality.Label()}");
+        parts.Add(o.CleanMetadata ? "sem metadados" : "metadados mantidos");
         return string.Join(" · ", parts);
     }
 
@@ -675,6 +723,8 @@ public static class VideoNames
     public static string Tail(VideoOptions o, VideoVersion v)
     {
         var tail = CoverTail(o, v);
+        if (o.Openings.Count > 1) tail += $"_abertura{v.Opening + 1}";
+        if (o.Paces.Count > 1) tail += $"_ritmo{v.Pace + 1}";
         foreach (var slot in VideoLabels.All<VideoTextSlot>())
             if (o.Written(slot).Count > 1) tail += $"_{slot.Tag()}{v[slot] + 1}";
         if (o.Musics.Count > 1) tail += $"_trilha{v.Music + 1}";

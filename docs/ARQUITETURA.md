@@ -47,9 +47,10 @@ Aba independente dos lotes de IA (`SidebarItem.videoEditor` → `VideoEditorView
 | `Pipeline/VideoBatch.swift` | Estado único (`VideoBatch.shared`): lista (máx. 50), leitura de dados e miniaturas (3 por vez), fila (2 por vez), prévia, ZIP |
 | `Pipeline/VideoText.swift` (beta.33) | Textos na tela: `VideoTextLayer` (opções), quebra de linha e ajuste do tamanho (puros, na paridade) e o desenho em PNG transparente (CoreText; SkiaSharp no Windows) |
 | `Pipeline/VideoFinish.swift` (beta.34) | Níveis de intensidade e os filtros de Voz e som e Visual de filme (fixos, sem sorteio); nomes das texturas em `Resources/Textures`, feitas por `scripts/texturas.py` |
+| `Pipeline/VideoVersions.swift` (beta.35) | Combinações de cada vídeo (`VideoVersion`), aberturas e ritmos e o sorteio com seed (`VideoDraw`). Puro, na paridade |
 | `Pipeline/VideoPresets.swift` (beta.33) | Regras dos presets (salvos em `videoEditor.presets`) e limpeza de arquivos que não existem mais |
-| `Pipeline/VideoReport.swift` (beta.33) | SHA-256 e MD5 antes e depois, o que sobrou de metadados (`ffprobe`) e a planilha `relatorio.csv` |
-| `Views/VideoEditorView.swift`, `Views/VideoTextSection.swift`, `Views/VideoReportSheet.swift`, `Views/VideoPreviewSheet.swift` | Tela, quadros de textos e presets, relatório e player da prévia (AVKit) |
+| `Pipeline/VideoReport.swift` (beta.33) | SHA-256 e MD5 antes e depois, o que sobrou de metadados (`ffprobe`), o que cada versão usou (`applied`) e a planilha `relatorio.csv` |
+| `Views/VideoEditorView.swift`, `Views/VideoTextSection.swift`, `Views/VideoVersionsSection.swift`, `Views/VideoReportSheet.swift`, `Views/VideoPreviewSheet.swift` | Tela, quadros de textos e presets, relatório e player da prévia (AVKit) |
 
 **Como um vídeo é montado:** capa, principal e final passam, cada um, para o mesmo tamanho, FPS constante, `yuv420p` BT.709 e som 48 kHz estéreo, com a duração contada em quadros
 (`trim=end_frame`, `atrim`). Só depois são emendados (`concat`, `xfade` ou `fade`). Depois da emenda, os quadros são renumerados com `settb` + `setpts=N`: um `fps` nesse ponto comia o último quadro.
@@ -65,14 +66,20 @@ As fontes (OFL) ficam em `Resources/Fonts`: no Mac vão para `Contents/Resources
 **Acabamento (beta.34):** a voz passa por `afftdn` → `highpass`/`equalizer` → `acompressor`, só no som do vídeo principal. O `afftdn` atrasa 1200 amostras, que o `atrim` seguinte tira para a fala não sair do lugar. A trilha baixa com `sidechaincompress`, comandado pela voz.
 O filme é `lutyuv` ou `eq` (cor) → `vignette` → textura com `overlay` → `noise` (semente fixa). Os quadros são sempre os mesmos; só a compressão da x264 varia um pouco quando chega ao teto de bitrate, antes do logo e dos textos. A textura das letras é desenhada pelo app, dentro do PNG do texto.
 
-**Versões (beta.33):** `VideoOptions.versionList` faz o produto capas × títulos × chamadas × CTAs × trilhas (máx. 50 por vídeo) e `VideoNames.tail` dá o nome. Tudo na mesma passagem de codificação.
+**Versões (beta.33 e beta.35):** `VideoOptions.versionsFor` faz o produto capas × aberturas × ritmos × títulos × chamadas × CTAs × trilhas (máx. 50 por vídeo) e `VideoNames.tail` dá o nome. Tudo na mesma passagem de codificação.
+`VideoOptions.resolved(versão)` devolve as opções com o `trimStart` e o `speed` daquela versão; o `VideoPlan` não sabe que existem outras. Aberturas com menos de 0,5 s de diferença e ritmos com menos de 0,1× contam como o mesmo.
+
+**Sorteio (beta.35):** só entra quando há mais combinações do que versões pedidas, e só escolhe **quais combinações montar**: nenhum valor de imagem ou som é sorteado.
+A seed do vídeo na posição `i` é FNV-1a de 64 bits de `"seed:i"` (a partir de 1), no SplitMix64 do Camuflador (`SeededRandom`). Cada opção entra antes de alguma se repetir.
+
+**Entrada dos textos (beta.35):** Deslizar e Salto são expressões de `x` e `y` no `overlay`, com o tempo contado do início do texto. Terminam em 0,5 s e 0,833 s, exatamente na posição escolhida. O quadro solto da prévia mostra o texto já parado.
 
 **FFmpeg:** `scripts/build_ffmpeg.sh` compila as versões fixas (SHA-256 conferido) só com os componentes usados: `macos-arm64` no job do Mac, `win-x64` por compilação cruzada no job `ffmpeg-windows` (Ubuntu, mingw-w64)
 e `linux-x64` para os testes. Tudo com cache. Licença: ver `docs/TERCEIROS.md`.
 
 **Fora de propósito:** o editor não tem ruído sorteado, distorção de voz ou texto nem nada feito para escapar da análise da Meta.
 
-**Testes:** `VideoTests` (Mac) e `VideoPlanTests`/`VideoRenderTests` (Windows e Linux) fabricam vídeos e conferem quadro a quadro; a paridade compara 435 saídas do `VideoPlan`, das regras e dos textos; as capturas do CI montam a prévia e processam um lote.
+**Testes:** `VideoTests` (Mac) e `VideoPlanTests`/`VideoRenderTests` (Windows e Linux) fabricam vídeos e conferem quadro a quadro; a paridade compara 452 saídas do `VideoPlan`, das regras e dos textos; as capturas do CI montam a prévia e processam um lote.
 
 ## Camuflador (Stories 9:16; até a beta.30, "Otimizador em Lote") — beta.21
 

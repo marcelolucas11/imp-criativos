@@ -213,6 +213,12 @@ enum VideoLabels {
     static let duckHint = "Baixar a trilha vale quando o som é Somar trilha."
     static let filmHint = "Cor, vinheta, textura e grão à vista, no vídeo principal. Capa, final, logo e textos ficam limpos. O grão deixa o arquivo maior e o lote mais demorado."
     static let letterHint = "Desenha a textura dentro das letras. No branco aparecem só as sombras; com cor ou degradê o efeito é maior."
+    static let openingHint = "Cada abertura faz o vídeo começar num ponto diferente e vira uma versão. Com menos de 0,5 s de diferença, duas contam como a mesma."
+    static let paceHint = "Cada ritmo vira uma versão, sem mudar o tom da voz. Com menos de 0,1× de diferença, dois contam como o mesmo."
+    static let entryHint = "Deslizar entra pelo lado esquerdo; Salto cai e quica. Depois da entrada, o texto fica parado para leitura. O Antes / Depois mostra o texto já parado: para ver o movimento, use Assistir prévia. Se o texto entra em 0 s e não há capa, o primeiro quadro sai sem ele."
+    static let versionsHint = "Mais capas, aberturas, ritmos, textos ou trilhas geram uma versão para cada combinação. O total aparece na barra de baixo."
+    static let drawHint = "Quando há combinações demais, o app escolhe algumas para cada vídeo. Todas as opções aparecem sempre que cabem no número de versões."
+    static let seedHint = "A mesma seed, com as mesmas opções e os vídeos na mesma ordem, repete as mesmas combinações. Ela também fica no relatório."
     static let presetHint = "Guarda todas as opções desta tela (textos, capas, final, logo, som e saída) para usar de novo, por exemplo um preset por cliente."
     static let reportHint = "O hash novo identifica o arquivo, não o conteúdo: a Meta continua reconhecendo o vídeo. O que conta como criativo diferente é o que muda na tela e no som."
     static let safeAreaHint = "Nas faixas vermelhas ficam o nome da página, a legenda e os botões da Meta. Deixe texto e logo fora delas."
@@ -240,6 +246,10 @@ struct VideoOptions: Codable, Equatable {
     var trimStart = 0.0
     var trimEnd = 0.0
     var speed = 1.0
+    /// 1.0.0-beta.35: outros pontos de início para testar, além de `trimStart`. Uma versão para cada.
+    var moreStarts: [Double] = []
+    /// Outras velocidades para testar, além de `speed`.
+    var moreSpeeds: [Double] = []
     var limit: VideoLimit = .none
 
     var brightness = 0.0
@@ -274,6 +284,12 @@ struct VideoOptions: Codable, Equatable {
     var voice = VideoVoice()
     var film = VideoFilm()
 
+    // 1.0.0-beta.35: sorteio de combinações
+    var draw = false
+    /// Versões sorteadas para cada vídeo.
+    var drawCount = 10
+    var seed = ""
+
     var cleanMetadata = true
     var quality: VideoQuality = .standard
     var rate: VideoRate = .keep
@@ -281,6 +297,7 @@ struct VideoOptions: Codable, Equatable {
     var prefix = "video"
 
     static let trimRange: ClosedRange<Double> = 0...10
+    static let startRange: ClosedRange<Double> = 0...30
     static let speedRange: ClosedRange<Double> = 0.5...2
     static let adjustRange: ClosedRange<Double> = -30...30
     static let zoomRange: ClosedRange<Double> = 100...150
@@ -293,7 +310,12 @@ struct VideoOptions: Codable, Equatable {
     static let endSecondsRange: ClosedRange<Int> = 1...10
     static let maxCovers = 10
     static let maxMusics = 5
-    /// Versões de cada vídeo (capas × textos × trilhas).
+    static let maxOpenings = 5
+    static let maxPaces = 3
+    /// Diferença mínima entre duas aberturas (segundos) e entre dois ritmos.
+    static let openingGap = 0.5
+    static let paceGap = 0.1
+    /// Versões de cada vídeo (capas × aberturas × ritmos × textos × trilhas, ou o que for sorteado).
     static let maxVersions = 50
 
     init() {}
@@ -327,72 +349,6 @@ struct VideoOptions: Codable, Equatable {
     /// O tratamento da voz precisa do som do próprio vídeo.
     var usesVoice: Bool { mode == .edit && (sound == .keep || sound == .mix) && voice.level != .off }
 
-    /// Capas em uso (só no modo Editar e com a chave ligada).
-    var covers: [String] { mode == .edit && coverEnabled ? Array(coverFiles.prefix(Self.maxCovers)) : [] }
-    /// Trilhas em uso.
-    var musics: [String] { usesMusic ? Array(musicFiles.prefix(Self.maxMusics)) : [] }
-    /// Textos em uso num campo (só no modo Editar e com a chave ligada).
-    func written(_ slot: VideoTextSlot) -> [String] { mode == .edit && self[slot].enabled ? self[slot].written : [] }
-    private var coverVersions: Int { coverUse == .all ? max(1, covers.count) : 1 }
-    /// Quantos arquivos saem de cada vídeo.
-    var versions: Int {
-        VideoTextSlot.allCases.reduce(coverVersions * max(1, musics.count)) { $0 * max(1, written($1).count) }
-    }
-
-    /// Todas as combinações, na ordem em que são gravadas: a capa muda por último.
-    var versionList: [VideoVersion] {
-        var list: [VideoVersion] = []
-        for cover in 0..<coverVersions {
-            for title in 0..<max(1, written(.title).count) {
-                for call in 0..<max(1, written(.call).count) {
-                    for cta in 0..<max(1, written(.cta).count) {
-                        for music in 0..<max(1, musics.count) {
-                            list.append(VideoVersion(cover: cover, title: title, call: call, cta: cta, music: music))
-                        }
-                    }
-                }
-            }
-        }
-        return list
-    }
-
-    /// Capa do vídeo na posição `index` (a partir de 0).
-    func cover(_ v: VideoVersion, index: Int) -> String? {
-        let list = covers
-        if list.isEmpty { return nil }
-        return coverUse == .all ? list[min(v.cover, list.count - 1)] : list[index % list.count]
-    }
-
-    func text(_ v: VideoVersion, _ slot: VideoTextSlot) -> String? {
-        let list = written(slot)
-        return list.isEmpty ? nil : list[min(v[slot], list.count - 1)]
-    }
-
-    func music(_ v: VideoVersion) -> String? {
-        let list = musics
-        return list.isEmpty ? nil : list[min(v.music, list.count - 1)]
-    }
-
-    /// "12 versões (2 capas × 3 títulos × 2 trilhas)", ou vazio quando sai uma só.
-    var versionsText: String {
-        var parts: [String] = []
-        if coverVersions > 1 { parts.append("\(coverVersions) capas") }
-        for (slot, name) in [(VideoTextSlot.title, "títulos"), (.call, "chamadas"), (.cta, "CTAs")] where written(slot).count > 1 {
-            parts.append("\(written(slot).count) \(name)")
-        }
-        if musics.count > 1 { parts.append("\(musics.count) trilhas") }
-        return parts.isEmpty ? "" : "\(versions) versões (\(parts.joined(separator: " × ")))"
-    }
-
-    /// "capa 2 · título 1", para a prévia.
-    func versionLabel(_ v: VideoVersion) -> String {
-        var parts: [String] = []
-        if coverVersions > 1 { parts.append("capa \(v.cover + 1)") }
-        for (slot, name) in [(VideoTextSlot.title, "título"), (.call, "chamada"), (.cta, "CTA")] where written(slot).count > 1 { parts.append("\(name) \(v[slot] + 1)") }
-        if musics.count > 1 { parts.append("trilha \(v.music + 1)") }
-        return parts.joined(separator: " · ")
-    }
-
     var usesEnd: Bool { mode == .edit && endEnabled }
     var usesLogo: Bool { mode == .edit && logoEnabled }
     var usesMusic: Bool { mode == .edit && (sound == .replace || sound == .mix) }
@@ -405,7 +361,7 @@ struct VideoOptions: Codable, Equatable {
         if logoEnabled, logoFile == nil { return "Falta escolher a imagem do logo ou selo." }
         if usesMusic, musicFiles.isEmpty { return "Falta escolher a trilha." }
         for slot in VideoTextSlot.allCases where self[slot].enabled && written(slot).isEmpty { return "Falta escrever o texto em \(slot.label)." }
-        if versions > Self.maxVersions { return "São \(versions) versões por vídeo e o limite é \(Self.maxVersions). Tire algumas capas, textos ou trilhas." }
+        if versions > Self.maxVersions { return "São \(versions) versões por vídeo e o limite é \(Self.maxVersions). Tire algumas opções ou ligue Sortear combinações, em Versões." }
         return nil
     }
 
@@ -432,6 +388,8 @@ struct VideoOptions: Codable, Equatable {
         trimStart = v(.trimStart, trimStart)
         trimEnd = v(.trimEnd, trimEnd)
         speed = v(.speed, speed)
+        moreStarts = v(.moreStarts, moreStarts)
+        moreSpeeds = v(.moreSpeeds, moreSpeeds)
         limit = v(.limit, limit)
         brightness = v(.brightness, brightness)
         contrast = v(.contrast, contrast)
@@ -458,28 +416,14 @@ struct VideoOptions: Codable, Equatable {
         levelSound = v(.levelSound, levelSound)
         voice = v(.voice, voice)
         film = v(.film, film)
+        draw = v(.draw, draw)
+        drawCount = v(.drawCount, drawCount)
+        seed = v(.seed, seed)
         cleanMetadata = v(.cleanMetadata, cleanMetadata)
         quality = v(.quality, quality)
         rate = v(.rate, rate)
         naming = v(.naming, naming)
         prefix = v(.prefix, prefix)
-    }
-}
-
-/// Uma combinação de capa, textos e trilha (posições a partir de 0).
-struct VideoVersion: Equatable, Sendable {
-    var cover = 0
-    var title = 0
-    var call = 0
-    var cta = 0
-    var music = 0
-
-    subscript(slot: VideoTextSlot) -> Int {
-        switch slot {
-        case .title: return title
-        case .call: return call
-        case .cta: return cta
-        }
     }
 }
 

@@ -135,6 +135,8 @@ extension VideoEditorView {
     private func textTime(_ slot: VideoTextSlot) -> some View {
         slider("Entra em", layer(slot, \.start), VideoTextLayer.timeRange, step: 0.5) { decimal("%.1f s", $0) }
         slider("Tempo na tela", layer(slot, \.seconds), VideoTextLayer.timeRange, step: 0.5) { $0 == 0 ? "até o fim" : decimal("%.1f s", $0) }
+        SegmentedRow("Entrada") { segmented("Entrada", layer(slot, \.entry), VideoTextEntry.allCases) { $0.label } }
+        if o[slot].entry != .none { hint(VideoLabels.entryHint) }
         Toggle("Entrar e sair suave", isOn: layer(slot, \.fade))
         hint(VideoLabels.textTimeHint)
     }

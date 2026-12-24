@@ -20,7 +20,7 @@ public sealed partial class VideoEditorView
     private static string TextStructure(VideoOptions o) => string.Join("/", VideoLabels.All<VideoTextSlot>().Select(slot =>
     {
         var l = o[slot];
-        return string.Join(",", l.Enabled, l.Texts.Count, l.Font, l.Uppercase, l.Gradient, l.Shadow, l.Box, l.Fade, l.Color, l.Color2, l.StrokeColor, l.BoxColor, l.TextureLevel, l.Texture, StyleOpen.Contains(slot));
+        return string.Join(",", l.Enabled, l.Texts.Count, l.Font, l.Uppercase, l.Gradient, l.Shadow, l.Box, l.Fade, l.Color, l.Color2, l.StrokeColor, l.BoxColor, l.TextureLevel, l.Texture, l.Entry, StyleOpen.Contains(slot));
     }));
 
     // MARK: - Presets
@@ -126,6 +126,8 @@ public sealed partial class VideoEditorView
         rows.Add(SliderRow("Inclinação", l.Angle, VideoTextLayer.AngleRange, 1, "{0:0}°", (x, v) => x[slot].Angle = v));
         rows.Add(SliderRow("Entra em", l.Start, VideoTextLayer.TimeRange, 0.5, "{0:0.0} s", (x, v) => x[slot].Start = v));
         rows.Add(SliderRow("Tempo na tela", l.Seconds, VideoTextLayer.TimeRange, 0.5, "{0:0.0 's';;'até o fim'}", (x, v) => x[slot].Seconds = v));
+        rows.Add(Kit.Stacked("Entrada", U.Segmented(VideoLabels.All<VideoTextEntry>(), l.Entry, e => e.Label(), v => Edit(x => x[slot].Entry = v))));
+        if (l.Entry != VideoTextEntry.None) rows.Add(U.Caption(VideoLabels.EntryHint));
         rows.Add(Toggle("Entrar e sair suave", l.Fade, (x, v) => x[slot].Fade = v));
         rows.Add(U.Caption(VideoLabels.TextTimeHint));
     }

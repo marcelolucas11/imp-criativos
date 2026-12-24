@@ -122,6 +122,7 @@ struct VideoEditorView: View {
                     voiceSection
                 }
             }
+            if o.mode == .edit { versionsSection }
             outputSection
         }
         .disabled(batch.running)
@@ -166,16 +167,6 @@ struct VideoEditorView: View {
                 }
                 SegmentedRow("Passagem") { segmented("Passagem", $batch.options.join, VideoJoin.allCases) { $0.label } }
             }
-        }
-    }
-
-    private var cutSection: some View {
-        FormSection("Corte e ritmo") {
-            slider("Tirar do início", $batch.options.trimStart, VideoOptions.trimRange, step: 0.1) { decimal("%.1f s", $0) }
-            slider("Tirar do fim", $batch.options.trimEnd, VideoOptions.trimRange, step: 0.1) { decimal("%.1f s", $0) }
-            slider("Velocidade", $batch.options.speed, VideoOptions.speedRange, step: 0.05) { decimal("%.2f×", $0) }
-            SegmentedRow("Duração máxima") { segmented("Duração máxima", $batch.options.limit, VideoLimit.allCases) { $0.label } }
-            hint(VideoLabels.limitHint)
         }
     }
 
@@ -389,7 +380,8 @@ struct VideoEditorView: View {
             pane(o.mode == .clean ? "Depois (igual)" : "Depois · \(size.w)×\(size.h)", batch.previewAfter, wide: wide, safe: safe && showSafeArea)
         }
         if batch.previewMoment == .main, let info = item.info, info.hasVideo {
-            let end = max(0.1, o.mode == .clean ? info.duration : (info.duration - o.trimStart - o.trimEnd) / o.speed)
+            let shown = o.resolved(batch.shownVersion)
+            let end = max(0.1, o.mode == .clean ? info.duration : (info.duration - shown.trimStart - shown.trimEnd) / shown.speed)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Momento").font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
@@ -400,10 +392,10 @@ struct VideoEditorView: View {
                 }
             }
         }
-        if o.versions > 1, o.versions <= VideoOptions.maxVersions {
+        if !o.versionsText.isEmpty, o.versions <= VideoOptions.maxVersions {
             let shown = min(max(batch.previewVersion, 1), o.versions)
             Stepper(value: $batch.previewVersion, in: 1...o.versions) {
-                Text("Versão \(shown) de \(o.versions): \(o.versionLabel(o.versionList[shown - 1]))").font(.caption).fixedSize(horizontal: false, vertical: true)
+                Text("Versão \(shown) de \(o.versions): \(o.versionLabel(batch.shownVersion))").font(.caption).fixedSize(horizontal: false, vertical: true)
             }
             .controlSize(.small)
         }
@@ -466,7 +458,7 @@ struct VideoEditorView: View {
                             Text("Dá para trocar de aba enquanto roda.").font(.caption).foregroundStyle(.secondary)
                         } else if !batch.items.isEmpty, let why = batch.blocker {
                             Text(why).font(.caption).foregroundStyle(Brand.warning)
-                        } else if o.versions > 1, batch.writtenOutputs == 0 {
+                        } else if !o.versionsText.isEmpty, batch.writtenOutputs == 0 {
                             Text("Cada vídeo sai em \(o.versionsText). Total: \(batch.items.count * o.versions) arquivos.").font(.caption).foregroundStyle(.secondary)
                         }
                         if batch.failedCount > 0 {

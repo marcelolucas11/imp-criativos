@@ -69,7 +69,7 @@ final class VideoBatch: ObservableObject {
     @Published var previewMoment: VideoMoment = .main { didSet { if previewMoment != oldValue { refreshPreview() } } }
     /// Segundo do trecho principal mostrado na prévia.
     @Published var previewTime = 1.0 { didSet { if previewTime != oldValue { refreshPreview() } } }
-    /// Versão mostrada na prévia (1…versões): combinação de capa, textos e trilha.
+    /// Versão mostrada na prévia (1…versões): combinação de capa, abertura, ritmo, textos e trilha.
     @Published var previewVersion = 1 { didSet { if previewVersion != oldValue { refreshPreview() } } }
 
     // assistir prévia
@@ -286,6 +286,7 @@ final class VideoBatch: ObservableObject {
         style.start = 0
         style.seconds = 0
         style.fade = false
+        style.entry = .none
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let key = String(decoding: try encoder.encode(style), as: UTF8.self) + "|\(frame.w)x\(frame.h)|\(safe)"
@@ -391,16 +392,16 @@ final class VideoBatch: ObservableObject {
         cancelling = false
 
         let o = options
-        let list = o.versionList
-        let versions = list.count
+        let versions = o.versions
         var used = Set<String>(), usedCovers = Set<String>()
         var jobs: [Work] = []
         for (i, item) in items.enumerated() {
             let original = item.url.deletingPathExtension().lastPathComponent
-            for v in list {
+            var savedCovers = Set<Int>()
+            for v in o.versionsFor(i) {
                 let name = VideoNames.base(index: i + 1, total: items.count, options: o, original: original, tail: VideoNames.tail(o, v))
                 var coverName: String?
-                if o.coverImage, !o.covers.isEmpty, v == VideoVersion(cover: v.cover) {
+                if o.coverImage, !o.covers.isEmpty, savedCovers.insert(v.cover).inserted {
                     let tail = VideoNames.coverTail(o, v)
                     coverName = VideoNames.unique(VideoNames.base(index: i + 1, total: items.count, options: o, original: original, tail: tail.isEmpty ? "_capa" : tail), &usedCovers)
                 }
@@ -446,7 +447,8 @@ final class VideoBatch: ObservableObject {
         }
     }
 
-    private func process(_ job: Work, _ o: VideoOptions, _ dest: URL, _ versions: Int) async throws -> (URL, String) {
+    private func process(_ job: Work, _ all: VideoOptions, _ dest: URL, _ versions: Int) async throws -> (URL, String) {
+        let o = all.resolved(job.version)
         let info: VideoInfo
         if let known = items.first(where: { $0.id == job.id })?.info { info = known } else { info = try await VideoTools.probe(job.url.path) }
         if let problem = VideoPlan.problem(info, o.mode) { throw VideoFailure(problem) }
@@ -467,14 +469,14 @@ final class VideoBatch: ObservableObject {
             try await VideoTools.write(jpg, duration: 0) { VideoPlan.coverImage(o, s, to: $0) }
         }
         let bytes = ((try? FileManager.default.attributesOfItem(atPath: output.path))?[.size] as? NSNumber)?.int64Value ?? 0
-        await verify(job.url, output, cleaned: clean || o.cleanMetadata)
+        await verify(job.url, output, cleaned: clean || o.cleanMetadata, applied: VideoReport.applied(all, job.version, index: job.index))
         return (output, try VideoPlan.describe(o, s) + " · " + VideoPlan.megabytes(bytes))
     }
 
     // MARK: - Relatório
 
     /// Lê o arquivo gravado de volta: hash antes e depois e o que sobrou de metadados.
-    private func verify(_ source: URL, _ output: URL, cleaned: Bool) async {
+    private func verify(_ source: URL, _ output: URL, cleaned: Bool, applied: [String]) async {
         let original: Task<VideoHashes, Error>
         if let known = originals[source] { original = known } else {
             original = Task.detached(priority: .utility) { try VideoReport.hashes(source.path) }
@@ -484,6 +486,7 @@ final class VideoBatch: ObservableObject {
         row.source = source.lastPathComponent
         row.output = output.lastPathComponent
         row.cleaned = cleaned
+        row.applied = applied
         // o vídeo já está gravado: uma falha aqui aparece no relatório, não como erro do vídeo
         do {
             row.before = try await original.value
@@ -534,6 +537,9 @@ final class VideoBatch: ObservableObject {
         if o.usesEnd { parts.append("Final: \(URL(fileURLWithPath: o.endFile ?? "").lastPathComponent) (\(o.join.label))") }
         let texts = VideoTextSlot.allCases.reduce(0) { $0 + o.written($1).count }
         if texts > 0 { parts.append("Textos: \(texts)") }
+        if o.openings.count > 1 { parts.append("Aberturas: " + o.openings.map { VideoPlan.plain($0) + " s" }.joined(separator: ", ")) }
+        if o.paces.count > 1 { parts.append("Ritmos: " + o.paces.map { VideoPlan.plain($0) + "×" }.joined(separator: ", ")) }
+        if o.drawing { parts.append("Sorteio: \(o.versions) de \(o.combinations) (seed \(VideoDraw.clean(o.seed)))") }
         if o.limit != .none { parts.append("Limite: \(o.limit.label)") }
         if o.usesLogo { parts.append("Logo ou selo") }
         parts.append("Som: \(o.sound.label)")
@@ -618,6 +624,9 @@ final class VideoBatch: ObservableObject {
 
     // MARK: - Prévia
 
+    /// A combinação mostrada na prévia do vídeo selecionado (cada vídeo tem o seu sorteio).
+    var shownVersion: VideoVersion { options.version(previewVersion, index: items.firstIndex { $0.id == selectedID } ?? 0) }
+
     /// Redesenha o antes/depois do vídeo selecionado com as opções atuais.
     func refreshPreview() {
         previewTask?.cancel()
@@ -632,10 +641,10 @@ final class VideoBatch: ObservableObject {
             return
         }
         let url = items[index].url
-        let o = options
+        let version = shownVersion
+        let o = options.resolved(version)
         let moment = previewMoment
         let time = previewTime
-        let version = o.versionList[min(max(previewVersion - 1, 0), o.versions - 1)]
         previewLoading = true
         previewTask = Task { [weak self] in
             // espera um instante: arrastar um controle não redesenha a cada passo
@@ -678,8 +687,8 @@ final class VideoBatch: ObservableObject {
         dropClip()
         guard let index = items.firstIndex(where: { $0.id == selectedID }), let info = items[index].info else { return }
         let url = items[index].url
-        let o = options
-        let version = o.versionList[min(max(previewVersion - 1, 0), o.versions - 1)]
+        let version = shownVersion
+        let o = options.resolved(version)
         clipLoading = true
         clipProgress = 0
         clipTask = Task { [weak self] in

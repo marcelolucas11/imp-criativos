@@ -78,6 +78,8 @@ targets:
       # 1.0.0-beta.32: Editor de vídeo (opções, montagem dos argumentos e FFmpeg de verdade)
       - path: Sources/IMPCriativos/Pipeline/VideoOptions.swift
       - path: Sources/IMPCriativos/Pipeline/VideoPlan.swift
+      # 1.0.0-beta.35: aberturas, ritmos e sorteio de combinações
+      - path: Sources/IMPCriativos/Pipeline/VideoVersions.swift
       - path: Sources/IMPCriativos/Pipeline/VideoTools.swift
       # 1.0.0-beta.33: textos na tela, relatório e presets
       - path: Sources/IMPCriativos/Pipeline/VideoText.swift
