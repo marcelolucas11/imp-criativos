@@ -217,7 +217,7 @@ enum VideoLabels {
     static let paceHint = "Cada ritmo vira uma versão, sem mudar o tom da voz. Com menos de 0,1× de diferença, dois contam como o mesmo."
     static let entryHint = "Deslizar entra pelo lado esquerdo; Salto cai e quica. Depois da entrada, o texto fica parado para leitura. O Antes / Depois mostra o texto já parado: para ver o movimento, use Assistir prévia. Se o texto entra em 0 s e não há capa, o primeiro quadro sai sem ele."
     static let versionsHint = "Mais capas, aberturas, ritmos, textos ou trilhas geram uma versão para cada combinação. O total aparece na barra de baixo."
-    static let drawHint = "Quando há combinações demais, o app escolhe algumas para cada vídeo. Todas as opções aparecem sempre que cabem no número de versões."
+    static let drawHint = "Quando há combinações demais, o app escolhe algumas para cada vídeo. Todas as opções aparecem sempre que cabem, misturadas entre si o máximo possível."
     static let seedHint = "A mesma seed, com as mesmas opções e os vídeos na mesma ordem, repete as mesmas combinações. Ela também fica no relatório."
     static let presetHint = "Guarda todas as opções desta tela (textos, capas, final, logo, som e saída) para usar de novo, por exemplo um preset por cliente."
     static let reportHint = "O hash novo identifica o arquivo, não o conteúdo: a Meta continua reconhecendo o vídeo. O que conta como criativo diferente é o que muda na tela e no som."

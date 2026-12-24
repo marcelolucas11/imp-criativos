@@ -133,6 +133,8 @@ final class VideoTests: XCTestCase {
         // cada vídeo da lista tem o seu sorteio
         XCTAssertGreaterThan(different, 35)
         XCTAssertEqual(VideoDraw.pick([2, 3], count: 50, seed: "x", index: 0), Array(0..<6))
+        // 2 capas × 2 aberturas × 2 títulos em 4 versões: cada opção sai com todas as outras
+        for i in 0..<50 { XCTAssertEqual(VideoDraw.mixed(VideoDraw.pick([2, 2, 1, 2], count: 4, seed: "2026", index: i), [2, 2, 1, 2]), 12) }
         XCTAssertEqual(VideoDraw.newSeed().count, 6)
     }
 

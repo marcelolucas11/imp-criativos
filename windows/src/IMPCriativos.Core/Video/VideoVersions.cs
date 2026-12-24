@@ -57,18 +57,61 @@ public static class VideoDraw
     /// <summary>
     /// Sorteia <paramref name="count"/> combinações diferentes, na ordem em que são gravadas. <paramref name="sizes"/>: quantas opções há de cada coisa
     /// (a última muda mais rápido). Cada opção entra antes de alguma se repetir, então todas aparecem quando cabem.
+    /// Faz algumas tentativas e fica com a que mais mistura as opções: se a capa 1 só saísse com a abertura 1, não daria para saber qual das duas fez diferença.
     /// </summary>
     public static List<int> Pick(IReadOnlyList<int> sizes, int count, string? seed, int index)
     {
         var total = sizes.Aggregate(1, (n, s) => n * s);
         var k = Math.Min(Math.Max(count, 0), total);
         var random = Generator(seed, index);
+        var best = new List<int>();
+        int most = -1, limit = 0;
+        for (var i = 0; i < sizes.Count; i++)
+            for (var j = i + 1; j < sizes.Count; j++)
+                if (sizes[i] > 1 && sizes[j] > 1) limit += Math.Min(k, sizes[i] * sizes[j]);
+        for (var attempt = 0; attempt < Attempts && most < limit; attempt++)
+        {
+            var picked = Try(sizes, total, k, ref random);
+            var mixed = Mixed(picked, sizes);
+            if (mixed <= most) continue;
+            most = mixed;
+            best = picked;
+        }
+        return best;
+    }
+
+    private const int Attempts = 40;
+
+    /// <summary>Quantos pares diferentes de opções (capa com abertura, abertura com título…) aparecem juntos.</summary>
+    public static int Mixed(IReadOnlyList<int> picked, IReadOnlyList<int> sizes)
+    {
+        var steps = new int[sizes.Count];
+        for (int i = sizes.Count - 1, step = 1; i >= 0; step *= sizes[i], i--) steps[i] = step;
+        var count = 0;
+        for (var i = 0; i < sizes.Count; i++)
+            for (var j = i + 1; j < sizes.Count; j++)
+            {
+                if (sizes[i] < 2 || sizes[j] < 2) continue;
+                var seen = new bool[sizes[i] * sizes[j]];
+                foreach (var n in picked)
+                {
+                    var pair = n / steps[i] % sizes[i] * sizes[j] + n / steps[j] % sizes[j];
+                    if (seen[pair]) continue;
+                    seen[pair] = true;
+                    count++;
+                }
+            }
+        return count;
+    }
+
+    private static List<int> Try(IReadOnlyList<int> sizes, int total, int k, ref SeededRandom random)
+    {
         var columns = new List<List<int>>();
         foreach (var size in sizes)
         {
-            var column = new List<int>();
-            while (column.Count < k) column.AddRange(Shuffled(size, ref random));
-            columns.Add(column);
+            // cada opção entra o mesmo número de vezes (ou uma a mais), em ordem embaralhada
+            List<int> order = Shuffled(size, ref random), places = Shuffled(k, ref random);
+            columns.Add(places.Select(p => order[p % size]).ToList());
         }
         var used = new SortedSet<int>();
         for (var i = 0; i < k; i++)

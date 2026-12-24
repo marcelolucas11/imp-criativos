@@ -225,7 +225,7 @@ public static class VideoLabels
     public const string PaceHint = "Cada ritmo vira uma versão, sem mudar o tom da voz. Com menos de 0,1× de diferença, dois contam como o mesmo.";
     public const string EntryHint = "Deslizar entra pelo lado esquerdo; Salto cai e quica. Depois da entrada, o texto fica parado para leitura. O Antes / Depois mostra o texto já parado: para ver o movimento, use Assistir prévia. Se o texto entra em 0 s e não há capa, o primeiro quadro sai sem ele.";
     public const string VersionsHint = "Mais capas, aberturas, ritmos, textos ou trilhas geram uma versão para cada combinação. O total aparece na barra de baixo.";
-    public const string DrawHint = "Quando há combinações demais, o app escolhe algumas para cada vídeo. Todas as opções aparecem sempre que cabem no número de versões.";
+    public const string DrawHint = "Quando há combinações demais, o app escolhe algumas para cada vídeo. Todas as opções aparecem sempre que cabem, misturadas entre si o máximo possível.";
     public const string SeedHint = "A mesma seed, com as mesmas opções e os vídeos na mesma ordem, repete as mesmas combinações. Ela também fica no relatório.";
     public const string PresetHint = "Guarda todas as opções desta tela (textos, capas, final, logo, som e saída) para usar de novo, por exemplo um preset por cliente.";
     public const string ReportHint = "O hash novo identifica o arquivo, não o conteúdo: a Meta continua reconhecendo o vídeo. O que conta como criativo diferente é o que muda na tela e no som.";

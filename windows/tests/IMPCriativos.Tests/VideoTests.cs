@@ -170,6 +170,8 @@ public class VideoPlanTests
         // cada vídeo da lista tem o seu sorteio
         Assert.True(different > 35, $"{different} de 40");
         Assert.Equal(Enumerable.Range(0, 6), VideoDraw.Pick(new[] { 2, 3 }, 50, "x", 0));
+        // 2 capas × 2 aberturas × 2 títulos em 4 versões: cada opção sai com todas as outras
+        for (var i = 0; i < 50; i++) Assert.Equal(12, VideoDraw.Mixed(VideoDraw.Pick(new[] { 2, 2, 1, 2 }, 4, "2026", i), new[] { 2, 2, 1, 2 }));
         Assert.Matches("^[1-9][0-9]{5}$", VideoDraw.NewSeed());
     }
 

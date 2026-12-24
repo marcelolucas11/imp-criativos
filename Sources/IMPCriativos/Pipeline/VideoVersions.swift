@@ -62,15 +62,55 @@ enum VideoDraw {
 
     /// Sorteia `count` combinações diferentes, na ordem em que são gravadas. `sizes`: quantas opções há de cada coisa
     /// (a última muda mais rápido). Cada opção entra antes de alguma se repetir, então todas aparecem quando cabem.
+    /// Faz algumas tentativas e fica com a que mais mistura as opções: se a capa 1 só saísse com a abertura 1, não daria para saber qual das duas fez diferença.
     static func pick(_ sizes: [Int], count: Int, seed: String, index: Int) -> [Int] {
         let total = sizes.reduce(1, *)
         let k = min(max(count, 0), total)
         var random = generator(seed, index: index)
+        var best: [Int] = []
+        var most = -1, limit = 0
+        for i in sizes.indices {
+            for j in sizes.indices where j > i && sizes[i] > 1 && sizes[j] > 1 { limit += min(k, sizes[i] * sizes[j]) }
+        }
+        for _ in 0..<attempts where most < limit {
+            let picked = attempt(sizes, total, k, &random)
+            let together = mixed(picked, sizes)
+            if together > most {
+                most = together
+                best = picked
+            }
+        }
+        return best
+    }
+
+    private static let attempts = 40
+
+    /// Quantos pares diferentes de opções (capa com abertura, abertura com título…) aparecem juntos.
+    static func mixed(_ picked: [Int], _ sizes: [Int]) -> Int {
+        var steps = [Int](repeating: 1, count: sizes.count)
+        for i in sizes.indices.dropLast().reversed() { steps[i] = steps[i + 1] * sizes[i + 1] }
+        var count = 0
+        for i in sizes.indices {
+            for j in sizes.indices where j > i && sizes[i] > 1 && sizes[j] > 1 {
+                var seen = [Bool](repeating: false, count: sizes[i] * sizes[j])
+                for n in picked {
+                    let pair = n / steps[i] % sizes[i] * sizes[j] + n / steps[j] % sizes[j]
+                    if !seen[pair] {
+                        seen[pair] = true
+                        count += 1
+                    }
+                }
+            }
+        }
+        return count
+    }
+
+    private static func attempt(_ sizes: [Int], _ total: Int, _ k: Int, _ random: inout SeededRandom) -> [Int] {
         var columns: [[Int]] = []
         for size in sizes {
-            var column: [Int] = []
-            while column.count < k { column += shuffled(size, &random) }
-            columns.append(column)
+            // cada opção entra o mesmo número de vezes (ou uma a mais), em ordem embaralhada
+            let order = shuffled(size, &random), places = shuffled(k, &random)
+            columns.append(places.map { order[$0 % size] })
         }
         var used = Set<Int>()
         for i in 0..<k {

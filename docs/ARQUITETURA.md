@@ -70,7 +70,7 @@ O filme é `lutyuv` ou `eq` (cor) → `vignette` → textura com `overlay` → `
 `VideoOptions.resolved(versão)` devolve as opções com o `trimStart` e o `speed` daquela versão; o `VideoPlan` não sabe que existem outras. Aberturas com menos de 0,5 s de diferença e ritmos com menos de 0,1× contam como o mesmo.
 
 **Sorteio (beta.35):** só entra quando há mais combinações do que versões pedidas, e só escolhe **quais combinações montar**: nenhum valor de imagem ou som é sorteado.
-A seed do vídeo na posição `i` é FNV-1a de 64 bits de `"seed:i"` (a partir de 1), no SplitMix64 do Camuflador (`SeededRandom`). Cada opção entra antes de alguma se repetir.
+A seed do vídeo na posição `i` é FNV-1a de 64 bits de `"seed:i"` (a partir de 1), no SplitMix64 do Camuflador (`SeededRandom`). Cada opção entra o mesmo número de vezes (ou uma a mais), então todas aparecem quando cabem. São até 40 tentativas, e fica a que junta mais pares diferentes de opções.
 
 **Entrada dos textos (beta.35):** Deslizar e Salto são expressões de `x` e `y` no `overlay`, com o tempo contado do início do texto. Terminam em 0,5 s e 0,833 s, exatamente na posição escolhida. O quadro solto da prévia mostra o texto já parado.
 
