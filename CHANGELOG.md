@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## [1.0.0-beta.34] — 2026-12-24
+
+**Editor de vídeo: voz e som, visual de filme e textura nas letras**
+
+Mac e Windows, com botões de intensidade: Desligado, Leve, Moderado, Intenso e Personalizado. Os valores são fixos e iguais em todos os vídeos do lote.
+
+- **Acabamento:** um botão só para tratar a voz e dar o visual de filme de uma vez.
+- **Voz e som:** reduz o chiado da gravação, deixa a voz mais clara e parelha e baixa a trilha enquanto alguém fala. A fala continua em sincronia com a imagem.
+- **Visual de filme:** cor (Quente, Frio, Desbotado ou Preto e branco), vinheta, textura (Poeira e riscos ou Papel) e grão, todos à vista. Capa, final, logo e textos ficam limpos.
+- **Textura nas letras:** Metal, Papel ou Brilho, em Estilo e tempo de cada texto.
+- No Personalizado, cada efeito tem o seu controle.
+
 ## [1.0.0-beta.33] — 2026-12-23
 
 **Editor de vídeo: textos na tela, versões em lote, presets e relatório**

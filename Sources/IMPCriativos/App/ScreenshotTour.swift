@@ -126,6 +126,10 @@ enum ScreenshotTour {
             o.cta.texts = ["Jogue agora"]
             o.cta.start = 0.5
             o.cta.fade = true
+            o.title.textureLevel = .moderate
+            o.finish = .moderate
+            o.film.level = .custom
+            o.film.grain = 30
             batch.options = o
             batch.savePreset("Cliente de exemplo")
             if batch.presets.count != 1 { fail("preset não foi salvo") }
@@ -152,7 +156,7 @@ enum ScreenshotTour {
 
         window.makeKeyAndOrderFront(nil)
         batch.start()
-        for _ in 0..<720 where batch.running { await pause(0.25) }
+        for _ in 0..<1600 where batch.running { await pause(0.25) }
         scroll(window, to: 0)
         await shot(window, "17-editor-de-video-pronto", folder)
         print("TOUR vídeo: \(batch.notice ?? "")")

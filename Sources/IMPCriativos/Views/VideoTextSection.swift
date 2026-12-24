@@ -54,7 +54,7 @@ extension VideoEditorView {
         }
     }
 
-    private func layer<T>(_ slot: VideoTextSlot, _ key: WritableKeyPath<VideoTextLayer, T>) -> Binding<T> {
+    func layer<T>(_ slot: VideoTextSlot, _ key: WritableKeyPath<VideoTextLayer, T>) -> Binding<T> {
         Binding(get: { batch.options[slot][keyPath: key] }, set: { batch.options[slot][keyPath: key] = $0 })
     }
 
@@ -113,17 +113,22 @@ extension VideoEditorView {
 
     @ViewBuilder
     private func textStyle(_ slot: VideoTextSlot) -> some View {
-        Toggle("Tudo em maiúsculas", isOn: layer(slot, \.uppercase))
-        ColorPicker("Cor das letras", selection: color(layer(slot, \.color)), supportsOpacity: false)
-        Toggle("Degradê", isOn: layer(slot, \.gradient))
-        if o[slot].gradient { ColorPicker("Cor de baixo do degradê", selection: color(layer(slot, \.color2)), supportsOpacity: false) }
-        slider("Espaço entre letras", layer(slot, \.spacing), VideoTextLayer.spacingRange, step: 1) { decimal("%.0f%%", $0) }
-        slider("Contorno", layer(slot, \.stroke), VideoTextLayer.strokeRange, step: 0.5) { decimal("%.1f%%", $0) }
-        ColorPicker("Cor do contorno", selection: color(layer(slot, \.strokeColor)), supportsOpacity: false)
-        Toggle("Sombra", isOn: layer(slot, \.shadow))
-        Toggle("Faixa atrás do texto", isOn: layer(slot, \.box))
-        if o[slot].box { ColorPicker("Cor da faixa", selection: color(layer(slot, \.boxColor)), supportsOpacity: false) }
-        slider("Inclinação", layer(slot, \.angle), VideoTextLayer.angleRange, step: 1) { decimal("%.0f°", $0) }
+        Group {
+            Toggle("Tudo em maiúsculas", isOn: layer(slot, \.uppercase))
+            ColorPicker("Cor das letras", selection: color(layer(slot, \.color)), supportsOpacity: false)
+            Toggle("Degradê", isOn: layer(slot, \.gradient))
+            if o[slot].gradient { ColorPicker("Cor de baixo do degradê", selection: color(layer(slot, \.color2)), supportsOpacity: false) }
+            letterTexture(slot)
+        }
+        Group {
+            slider("Espaço entre letras", layer(slot, \.spacing), VideoTextLayer.spacingRange, step: 1) { decimal("%.0f%%", $0) }
+            slider("Contorno", layer(slot, \.stroke), VideoTextLayer.strokeRange, step: 0.5) { decimal("%.1f%%", $0) }
+            ColorPicker("Cor do contorno", selection: color(layer(slot, \.strokeColor)), supportsOpacity: false)
+            Toggle("Sombra", isOn: layer(slot, \.shadow))
+            Toggle("Faixa atrás do texto", isOn: layer(slot, \.box))
+            if o[slot].box { ColorPicker("Cor da faixa", selection: color(layer(slot, \.boxColor)), supportsOpacity: false) }
+            slider("Inclinação", layer(slot, \.angle), VideoTextLayer.angleRange, step: 1) { decimal("%.0f°", $0) }
+        }
     }
 
     @ViewBuilder

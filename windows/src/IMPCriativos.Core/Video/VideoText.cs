@@ -28,6 +28,10 @@ public sealed class VideoTextLayer
     public RGBColor Color { get; set; } = new(1, 1, 1);
     public bool Gradient { get; set; }
     public RGBColor Color2 { get; set; } = new(1, 0.8, 0.1);
+    /// <summary>Textura dentro das letras.</summary>
+    public VideoLevel TextureLevel { get; set; } = VideoLevel.Off;
+    public VideoTextTexture Texture { get; set; } = VideoTextTexture.Metal;
+    public double TextureAmount { get; set; } = 50;
     /// <summary>Espaço a mais entre as letras, em % do tamanho.</summary>
     public double Spacing { get; set; }
     /// <summary>Grossura do contorno, em % do tamanho.</summary>
@@ -154,6 +158,18 @@ public static class VideoText
         }
     }
 
+    private static readonly Dictionary<VideoTextTexture, SKImage> Skins = new();
+
+    private static SKImage? Load(VideoTextTexture texture)
+    {
+        lock (Skins)
+        {
+            if (Skins.TryGetValue(texture, out var hit)) return hit;
+            if (VideoTextures.Bytes(texture.File()) is not byte[] bytes || SKImage.FromEncodedData(bytes) is not SKImage made) return null;
+            return Skins[texture] = made;
+        }
+    }
+
     /// <summary>Uma letra (ou emoji) já com a largura dela.</summary>
     private readonly record struct Piece(string Text, SKTypeface? Other, double Width);
 
@@ -244,6 +260,8 @@ public static class VideoText
                 }
                 rows.Add((path, emoji, baseline));
             }
+            var depth = l.TextureLevel.Amount(l.TextureAmount) / 100;
+            var skin = depth > 0 ? Load(l.Texture) : null;
             if (l.Stroke > 0)
             {
                 using var paint = new SKPaint
@@ -260,6 +278,18 @@ public static class VideoText
                     : null;
                 paint.Shader = shade;
                 canvas.DrawPath(row.Path, paint);
+                if (skin != null)
+                {
+                    // a imagem tem a altura da linha, com folga para acentos e pernas, e se repete na horizontal
+                    double high = m.Size * 1.2, wide = high * skin.Width / skin.Height;
+                    using var ink = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round((0.25 + 0.75 * depth) * 255)), IsAntialias = true };
+                    canvas.Save();
+                    canvas.ClipPath(row.Path, SKClipOperation.Intersect, true);
+                    var top = row.Base - m.Size * 0.95;
+                    for (var x = -m.Width / 2 - m.Size * 0.2; x < m.Width / 2 + m.Size * 0.2; x += wide)
+                        canvas.DrawImage(skin, new SKRect((float)x, (float)top, (float)(x + wide), (float)(top + high)), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), ink);
+                    canvas.Restore();
+                }
                 foreach (var (piece, x) in row.Emoji)
                 {
                     using var other = new SKFont(piece.Other, (float)m.Size);

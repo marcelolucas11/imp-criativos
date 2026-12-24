@@ -10,7 +10,7 @@ Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $out | Out-Null
 
 $p = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', "`"$out`"") -PassThru
-if (-not $p.WaitForExit(480000)) { $p.Kill(); throw 'Teste de fumaça passou de 8 minutos' }
+if (-not $p.WaitForExit(780000)) { $p.Kill(); throw 'Teste de fumaça passou de 13 minutos' }
 $result = Join-Path $out 'resultado.txt'
 if (Test-Path $result) { Get-Content $result } else { Write-Host 'resultado.txt não foi gerado' }
 Get-ChildItem (Join-Path $out 'capturas') -ErrorAction SilentlyContinue | Format-Table Name, Length

@@ -102,6 +102,8 @@ PARSERS=h264,hevc,vp8,vp9,mpeg4video,mpegvideo,mjpeg,png,aac,aac_latm,mpegaudio,
 # h264_metadata e hevc_metadata trazem o leitor de H.264/HEVC de que o filter_units precisa
 BSFS=filter_units,h264_metadata,hevc_metadata,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,aac_adtstoasc,vp9_superframe,vp9_superframe_split,null
 FILTERS=scale,crop,pad,overlay,gblur,split,fps,format,setsar,setpts,settb,trim,tpad,loop,concat,xfade,fade,eq,unsharp,colorchannelmixer,setparams,transpose,hflip,vflip,rotate,null,color,testsrc2
+# beta.34: Visual de filme (lutyuv, vignette, noise) e Voz e som (o resto)
+FILTERS=$FILTERS,lutyuv,vignette,noise,afftdn,highpass,equalizer,acompressor,sidechaincompress,asplit
 FILTERS=$FILTERS,aresample,aformat,atrim,asetpts,atempo,apad,volume,amix,alimiter,afade,acrossfade,loudnorm,anull,anullsrc,sine
 
 echo "== FFmpeg"

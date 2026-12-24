@@ -183,7 +183,41 @@ do {
     let old = try JSONDecoder().decode(VideoOptions.self, from: Data(#"{"sound":"mix","musicFile":"/velha.mp3","title":{"enabled":true,"texts":["Oi"],"font":"hand"}}"#.utf8))
     put("video.leitura", lines([old.musics.joined(separator: ","), old.written(.title).joined(separator: ","), old.title.font.rawValue, VideoPlan.n(old.title.size), "\(old.textSafe)", VideoPlan.n(old.zoom)]))
 
-    var texts = [VideoLabels.textHint, VideoLabels.textSafeHint, VideoLabels.textTimeHint, VideoLabels.mirrorHint, VideoLabels.zoomHint, VideoLabels.musicHint, VideoLabels.presetHint,
+    // 1.0.0-beta.34: acabamento (voz, filme e textura das letras)
+    for level in VideoLevel.allCases {
+        var voice = VideoVoice()
+        voice.level = level; voice.denoise = 33; voice.clarity = 0; voice.duck = 140
+        var film = VideoFilm()
+        film.level = level; film.tintAmount = 12; film.vignette = 100; film.textureAmount = 71; film.grain = 9
+        put("video.acabamento.\(level.rawValue)", lines([level.label, voice.filters, voice.ducking] + VideoTint.allCases.map { tint in
+            film.tint = tint
+            return tint.label + "|" + film.before + "|" + film.after
+        }))
+        for texture in VideoFilmTexture.allCases {
+            for format in [VideoFormat.story, .wide, .square] {
+                var x = VideoOptions()
+                x.format = format; x.sound = format == .wide ? .keep : .mix; x.musicFiles = ["/t.mp3"]; x.voice = voice; x.film = film; x.title = title; x.speed = 1.2
+                x.film.texture = texture; x.film.tint = .cold; x.contrast = 5
+                var s = VideoSources()
+                s.main = "/m.mp4"; s.info = vertical; s.logo = format == .story ? "/l.png" : nil; s.music = "/t.mp3"; s.film = x.film.usedTexture.map { "/" + $0.file + ".png" }
+                s.cover = format == .square ? "/c.png" : nil; s.coverSize = .init(w: 100, h: 100)
+                if format == .square { x.coverEnabled = true; x.coverFiles = ["/c.png"] }
+                s.texts = [VideoTextPicture(path: "/t1.png", size: .init(w: 901, h: 233), layer: title, slot: .title)]
+                put("video.filme.\(level.rawValue).\(texture.rawValue).\(format.rawValue)", lines(try VideoPlan.render(x, s, to: "/o.mp4", preview: format == .wide)) + "\n--\n"
+                    + lines(VideoPlan.resultFrame(.main, x, s, time: 1)) + "\n--\n" + (try VideoPlan.describe(x, s)))
+            }
+        }
+    }
+    var both = VideoOptions()
+    both.finish = .intense
+    var apart = both
+    apart.film.level = .light
+    let kept34 = try JSONDecoder().decode(VideoOptions.self, from: Data(#"{"voice":{"level":"custom","duck":7},"film":{"level":"light","tint":"mono","grain":3},"title":{"textureLevel":"intense","texture":"glitter"}}"#.utf8))
+    put("video.acabamento.regras", lines([both.voice.level.rawValue, both.film.level.rawValue, both.finish.rawValue, apart.finish.rawValue, VideoOptions().finish.rawValue, "\(both.usesVoice)",
+                                          kept34.voice.level.rawValue, VideoPlan.n(kept34.voice.duck), VideoPlan.n(kept34.voice.denoise), kept34.film.tint.rawValue, VideoPlan.n(kept34.film.grain),
+                                          kept34.film.texture.rawValue, kept34.title.textureLevel.rawValue, kept34.title.texture.rawValue, kept34.finish.rawValue]))
+
+    var texts = [VideoLabels.finishHint, VideoLabels.voiceHint, VideoLabels.voiceOffHint, VideoLabels.duckHint, VideoLabels.filmHint, VideoLabels.letterHint, VideoLabels.textHint, VideoLabels.textSafeHint, VideoLabels.textTimeHint, VideoLabels.mirrorHint, VideoLabels.zoomHint, VideoLabels.musicHint, VideoLabels.presetHint,
                  VideoLabels.reportHint, VideoLabels.coverHint, VideoLabels.coverImageHint, VideoLabels.endHint, VideoLabels.logoHint, VideoLabels.logoSafeHint, VideoLabels.limitHint,
                  VideoLabels.levelHint, VideoLabels.cleanOnHint, VideoLabels.cleanOffHint, VideoLabels.safeAreaHint]
     texts += VideoMode.allCases.flatMap { [$0.label, $0.hint] }
@@ -199,6 +233,7 @@ do {
     texts += VideoRate.allCases.map(\.label)
     texts += VideoNaming.allCases.map(\.label)
     texts += VideoFont.allCases.flatMap { [$0.label, $0.file, VideoPlan.n($0.cap), VideoPlan.n($0.pitch)] }
+    texts += VideoFilmTexture.allCases.flatMap { [$0.label, $0.file] } + VideoTextTexture.allCases.flatMap { [$0.label, $0.file] }
     texts += VideoTextSlot.allCases.flatMap { [$0.label, $0.hint, $0.tag] }
     put("video.textos", lines(texts))
     func failure(_ change: (inout VideoOptions, inout VideoSources) -> Void) -> String {

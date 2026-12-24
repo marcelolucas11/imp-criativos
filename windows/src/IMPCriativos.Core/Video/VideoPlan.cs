@@ -23,6 +23,8 @@ public sealed record VideoSources
     public string? Logo { get; init; }
     /// <summary>Textos desta versão, já desenhados.</summary>
     public List<VideoTextPicture> Texts { get; init; } = new();
+    /// <summary>Imagem da textura do Visual de filme.</summary>
+    public string? Film { get; init; }
     public string? Music { get; init; }
 }
 
@@ -41,7 +43,7 @@ public static class VideoPlan
 
     internal static string N(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
     internal static string T(double v) => v.ToString("F6", CultureInfo.InvariantCulture);
-    private static int Round(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
+    internal static int Round(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
     private static int Even(double v) => Math.Max(2, Round(v / 2) * 2);
     private static int EvenUp(double v) => Math.Max(2, (int)Math.Ceiling(v / 2 - 0.001) * 2);
 
@@ -277,8 +279,39 @@ public static class VideoPlan
         return shape + $"[{output}t];[{video}][{output}t]overlay=(W-w)/2:{N(room.Top)}+({N(room.Height)}-h)*{N(p.Layer.Position / 100)}{enable}[{output}]";
     }
 
-    /// <summary>Trecho principal enquadrado, com ajustes, logo e textos: <paramref name="input"/> → [<paramref name="output"/>].</summary>
-    private static string MainPicture(string input, string output, VideoOptions o, VideoSources s, int w, int h, int logoInput,
+    /// <summary>Visual de filme: cor e vinheta, textura e grão. A poeira muda de lugar 12 vezes por segundo, num passeio fixo.</summary>
+    private static (string Graph, string Last) Film(string video, int input, string output, VideoFilm f, bool textured, int w, int h)
+    {
+        string g = "", last = video;
+        void Step(string filters, string name)
+        {
+            if (filters.Length == 0) return;
+            g += $";[{last}]{filters}[{output}{name}]";
+            last = output + name;
+        }
+        Step(f.Before, "f");
+        if (textured && f.UsedTexture is { } kind)
+        {
+            var v = f.Level.Amount(f.TextureAmount) / 100;
+            string shape = $"[{input}:v]format=rgba,colorchannelmixer=aa={N(kind == VideoFilmTexture.Dust ? 0.4 + 0.6 * v : 0.1 + 0.3 * v)},", place = "0:0";
+            if (kind == VideoFilmTexture.Dust)
+            {
+                // a imagem (1440×2160) é maior que a tela, para sobrar espaço para o passeio
+                var k = Math.Max(w * 1.3 / 1440, h * 1.1 / 2160);
+                int tw = EvenUp(1440 * k), th = EvenUp(2160 * k);
+                shape += $"scale={tw}:{th}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva420p";
+                place = $"x='-mod(floor(t*12)*137,{tw - w})':y='-mod(floor(t*12)*331,{th - h})'";
+            }
+            else shape += $"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos:out_color_matrix=bt709:out_range=tv,crop={w}:{h},format=yuva420p";
+            g += $";{shape}[{output}m];[{last}][{output}m]overlay={place}[{output}n]";
+            last = output + "n";
+        }
+        Step(f.After, "o");
+        return (g, last);
+    }
+
+    /// <summary>Trecho principal enquadrado, com ajustes, visual de filme, logo e textos: <paramref name="input"/> → [<paramref name="output"/>].</summary>
+    private static string MainPicture(string input, string output, VideoOptions o, VideoSources s, int w, int h, int logoInput, int filmInput,
         List<(int Input, VideoTextPicture Picture)> texts, Timeline? clock)
     {
         var g = Fit(input, output + "a", (s.Info.Width, s.Info.Height), s.Info, o, w, h, Turn(o));
@@ -289,6 +322,9 @@ public static class VideoPlan
             g += $";[{last}]{adjust}[{output}c]";
             last = output + "c";
         }
+        var look = Film(last, filmInput, output, o.Film, s.Film != null, w, h);
+        g += look.Graph;
+        last = look.Last;
         if (s.Logo != null)
         {
             g += ";" + Logo(last, $"{logoInput}:v", output + "d", o, w, h);
@@ -323,13 +359,14 @@ public static class VideoPlan
         var endIn = s.End == null ? -1 : s.EndInfo != null ? Add("-i", s.End) : Add("-framerate", t.Rate, "-i", s.End);
         var logoIn = s.Logo != null ? Add("-i", s.Logo) : -1;
         var texts = s.Texts.Where(p => Span(p.Layer, t.Seconds(t.MainFrames)) != null).Select(p => (Input: Add("-i", p.Path), Picture: p)).ToList();
+        var filmIn = s.Film != null ? Add("-i", s.Film) : -1;
         var musicIn = s.Music != null && o.UsesMusic ? Add("-stream_loop", "-1", "-i", s.Music) : -1;
 
         var g = new List<string>();
         // imagem
         var speed = o.Speed != 1 ? $"setpts=PTS/{N(o.Speed)}," : "";
         g.Add($"[{mainIn}:{s.Info.VideoIndex}]{speed}fps={t.Rate}:start_time=0[m0]");
-        g.Add(MainPicture("m0", "m1", o, s, w, h, logoIn, texts, t));
+        g.Add(MainPicture("m0", "m1", o, s, w, h, logoIn, filmIn, texts, t));
         g.Add($"[m1]tpad=stop=-1:stop_mode=clone,trim=end_frame={t.MainFrames}[mv]");
         var body = "mv";
         if (coverIn >= 0)
@@ -384,7 +421,8 @@ public static class VideoPlan
             if (ownSound && s.Info.HasAudio)
             {
                 var tempo = o.Speed != 1 ? $",atempo={N(o.Speed)}" : "";
-                g.Add($"[{mainIn}:{s.Info.AudioIndex}]{SoundShape}{tempo},apad,atrim=end={T(t.Seconds(t.MainFrames))}[ma]");
+                var voice = o.UsesVoice && o.Voice.Filters.Length > 0 ? "," + o.Voice.Filters : "";
+                g.Add($"[{mainIn}:{s.Info.AudioIndex}]{SoundShape}{tempo}{voice},apad,atrim=end={T(t.Seconds(t.MainFrames))}[ma]");
             }
             else g.Add($"anullsrc=r=48000:cl=stereo,atrim=end={T(t.Seconds(t.MainFrames))}[ma]");
             var ba = "ma";
@@ -398,7 +436,15 @@ public static class VideoPlan
             {
                 var fadeAt = T(Math.Max(0, t.Seconds(t.BodyFrames) - 0.8));
                 g.Add($"[{musicIn}:a:0]{SoundShape},atrim=end={bodyTime},volume={N(o.MusicVolume / 100)},afade=t=out:st={fadeAt}:d=0.800[mu]");
-                g.Add($"[{ba}][mu]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.950:level=disabled[xa]");
+                var music = "mu";
+                if (ownSound && o.UsesVoice && o.Voice.Ducking.Length > 0)
+                {
+                    g.Add($"[{ba}]asplit=2[vo][vk]");
+                    g.Add($"[mu][vk]{o.Voice.Ducking}[md]");
+                    ba = "vo";
+                    music = "md";
+                }
+                g.Add($"[{ba}][{music}]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.950:level=disabled[xa]");
                 ba = "xa";
             }
             if (endIn >= 0)
@@ -541,7 +587,9 @@ public static class VideoPlan
                 a.AddRange(new[] { "-i", p.Path });
                 texts.Add(((s.Logo == null ? 1 : 2) + texts.Count, p));
             }
-            g = MainPicture($"0:{s.Info.VideoIndex}", "p", o, s, w, h, 1, texts, null);
+            var filmIn = (s.Logo == null ? 1 : 2) + texts.Count;
+            if (s.Film != null) a.AddRange(new[] { "-i", s.Film });
+            g = MainPicture($"0:{s.Info.VideoIndex}", "p", o, s, w, h, 1, filmIn, texts, null);
         }
         a.AddRange(new[] { "-filter_complex", g + ";[p]scale=in_color_matrix=bt709:in_range=tv,format=rgb24[v]", "-map", "[v]" });
         a.AddRange(PngOut);
@@ -596,6 +644,8 @@ public static class VideoPlan
         if (t.CoverFrames > 0) parts.Add($"capa de {o.CoverTime.Label()}");
         if (t.EndFrames > 0) parts.Add($"final de {Clock(t.Seconds(t.EndFrames))}");
         if (s.Texts.Count > 0) parts.Add(s.Texts.Count == 1 ? "1 texto" : $"{s.Texts.Count} textos");
+        if (o.Film.Level != VideoLevel.Off) parts.Add("visual de filme");
+        if (o.UsesVoice && s.Info.HasAudio) parts.Add("voz tratada");
         if (o.Speed != 1) parts.Add($"{N(o.Speed)[..^1].TrimEnd('0').TrimEnd('.').Replace(".", ",")}×");
         parts.Add(o.CleanMetadata ? "sem metadados" : "com os metadados do original");
         return string.Join(" · ", parts);

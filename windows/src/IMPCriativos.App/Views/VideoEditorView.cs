@@ -61,7 +61,7 @@ public sealed partial class VideoEditorView : Page
     /// <summary>O que muda o desenho dos controles (os sliders não entram, para não perder o arrasto).</summary>
     private static string Structure(VideoOptions o) => string.Join("|", o.Mode, o.Format, o.Fit, o.CoverEnabled, string.Join(";", o.CoverFiles), o.CoverTime,
         o.CoverUse, o.CoverImage, o.EndEnabled, o.EndFile, o.EndSeconds, o.Join, o.Limit, o.Sharpen, o.LogoEnabled, o.LogoFile, o.LogoPlace, o.LogoSafe,
-        o.Sound, string.Join(";", o.MusicFiles), o.LevelSound, o.Mirror, o.TextSafe, TextStructure(o), string.Join(";", B.Presets.Select(p => p.Name)), o.CleanMetadata, o.Quality, o.Rate, o.Naming, B.OutputFolder);
+        o.Sound, string.Join(";", o.MusicFiles), o.LevelSound, o.Mirror, o.TextSafe, TextStructure(o), FinishStructure(o), string.Join(";", B.Presets.Select(p => p.Name)), o.CleanMetadata, o.Quality, o.Rate, o.Naming, B.OutputFolder);
 
     private void Edit(Action<VideoOptions> change, bool rebuild = true)
     {
@@ -241,6 +241,7 @@ public sealed partial class VideoEditorView : Page
         if (o.Mode == VideoMode.Edit)
         {
             U.Add(s, PresetSection(), 14);
+            U.Add(s, FinishSection(o), 14);
             U.Add(s, FormatSection(o), 14);
             U.Add(s, CoverSection(o), 14);
             U.Add(s, TextSection(o), 14);
@@ -260,8 +261,10 @@ public sealed partial class VideoEditorView : Page
                 SliderRow("Zoom", o.Zoom, VideoOptions.ZoomRange, 1, "{0:0}%", (x, v) => x.Zoom = v),
                 U.Caption(VideoLabels.ZoomHint),
                 Toggle("Espelhar", o.Mirror, (x, v) => x.Mirror = v, VideoLabels.MirrorHint, o.Mirror ? Brand.Warning : null)), 14);
+            U.Add(s, FilmSection(o), 14);
             U.Add(s, LogoSection(o), 14);
             U.Add(s, SoundSection(o), 14);
+            U.Add(s, VoiceSection(o), 14);
         }
         U.Add(s, OutputSection(o), 14);
         s.IsEnabled = !B.Running;

@@ -339,6 +339,10 @@ final class VideoBatch: ObservableObject {
             guard let text = o.text(version, slot) else { continue }
             if let p = try await drawing(text, slot, o, VideoPlan.size(o, info)) { s.texts.append(p) }
         }
+        if o.mode == .edit, let texture = o.film.usedTexture {
+            guard let url = VideoTextures.url(texture.file) else { throw VideoFailure("Não encontrei a textura \(texture.label) no app. Instale o IMP Criativos de novo.") }
+            s.film = url.path
+        }
         if let music = o.music(version) {
             guard FileManager.default.fileExists(atPath: music) else { throw VideoFailure("A trilha não está mais no lugar.") }
             s.music = music
