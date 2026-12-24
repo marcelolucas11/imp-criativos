@@ -443,6 +443,15 @@ public class VideoRenderTests : IDisposable
             await Render(new VideoOptions { Film = film }, new VideoSources { Main = main, Film = texture }, F("o.mp4"));
             return await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-i", F("o.mp4"), "-map", "0:v", "-vf", "scale=270:480:flags=neighbor:in_color_matrix=bt709,format=rgb24", "-c:v", "rawvideo", "-f", "image2pipe", "pipe:1" });
         }
+        // os quadros que chegam ao compressor (a x264 pode variar um pouco quando bate no teto de bitrate)
+        async Task<string> Frames(VideoFilm film)
+        {
+            var s = new VideoSources { Main = main, Info = await VideoTools.Probe(main), Film = film.UsedTexture is { } used ? F(used.File() + ".png") : null };
+            var a = VideoPlan.Render(new VideoOptions { Film = film }, s, F("o.mp4"));
+            var graph = a.Take(a.IndexOf("-filter_complex") + 2).Concat(new[] { "-map", "[v]", "-f", "framemd5", F("o.txt") });
+            await VideoTools.Run("ffmpeg", graph);
+            return File.ReadAllText(F("o.txt"));
+        }
         static double Mean(byte[] x, int channel) => Enumerable.Range(0, x.Length / 3).Average(i => (double)x[i * 3 + channel]);
         var clean = await Made(new VideoFilm());
         foreach (var texture in VideoLabels.All<VideoFilmTexture>())
@@ -457,8 +466,9 @@ public class VideoRenderTests : IDisposable
             Assert.True(Mean(x, 0) > Mean(x, 2) + 8, "quente puxa para o vermelho");
             // nada é sorteado: repetir dá os mesmos quadros
             if (level != VideoLevel.Light) continue;
-            var again = await Made(film);
-            Assert.True(x.SequenceEqual(again), "o mesmo vídeo saiu diferente");
+            var once = await Frames(film);
+            Assert.Contains("0,", once);
+            Assert.Equal(once, await Frames(film));
         }
         var mono = await Made(new VideoFilm { Level = VideoLevel.Moderate, Tint = VideoTint.Mono, Texture = VideoFilmTexture.None });
         Assert.InRange(Mean(mono, 0) - Mean(mono, 2), -2, 2);

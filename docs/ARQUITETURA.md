@@ -63,7 +63,7 @@ Aba independente dos lotes de IA (`SidebarItem.videoEditor` → `VideoEditorView
 As fontes (OFL) ficam em `Resources/Fonts`: no Mac vão para `Contents/Resources`; no Windows, dentro de `IMPCriativos.Core.dll`. A altura das maiúsculas é a mesma em todas (`VideoFont.cap`).
 
 **Acabamento (beta.34):** a voz passa por `afftdn` → `highpass`/`equalizer` → `acompressor`, só no som do vídeo principal. O `afftdn` atrasa 1200 amostras, que o `atrim` seguinte tira para a fala não sair do lugar. A trilha baixa com `sidechaincompress`, comandado pela voz.
-O filme é `lutyuv` ou `eq` (cor) → `vignette` → textura com `overlay` → `noise` (semente fixa e `threads=1`, senão o grão muda a cada vez), antes do logo e dos textos. A textura das letras é desenhada pelo app, dentro do PNG do texto.
+O filme é `lutyuv` ou `eq` (cor) → `vignette` → textura com `overlay` → `noise` (semente fixa). Os quadros são sempre os mesmos; só a compressão da x264 varia um pouco quando chega ao teto de bitrate, antes do logo e dos textos. A textura das letras é desenhada pelo app, dentro do PNG do texto.
 
 **Versões (beta.33):** `VideoOptions.versionList` faz o produto capas × títulos × chamadas × CTAs × trilhas (máx. 50 por vídeo) e `VideoNames.tail` dá o nome. Tudo na mesma passagem de codificação.
 

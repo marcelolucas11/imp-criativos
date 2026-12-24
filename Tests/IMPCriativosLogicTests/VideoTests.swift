@@ -380,6 +380,19 @@ final class VideoTests: XCTestCase {
             return [UInt8](try await VideoTools.run("ffmpeg", ["-v", "error", "-i", path("o.mp4"), "-map", "0:v", "-vf", "scale=270:480:flags=neighbor:in_color_matrix=bt709,format=rgb24",
                                                                "-c:v", "rawvideo", "-f", "image2pipe", "pipe:1"]))
         }
+        // os quadros que chegam ao compressor (a x264 pode variar um pouco quando bate no teto de bitrate)
+        func frames(_ change: (inout VideoFilm) -> Void) async throws -> String {
+            var o = VideoOptions()
+            change(&o.film)
+            var s = VideoSources()
+            s.main = main
+            s.info = try await VideoTools.probe(main)
+            s.film = o.film.usedTexture.flatMap { VideoTextures.url($0.file)?.path }
+            let a = try VideoPlan.render(o, s, to: path("o.mp4"))
+            let end = try XCTUnwrap(a.firstIndex(of: "-filter_complex")) + 2
+            try await VideoTools.run("ffmpeg", Array(a[..<end]) + ["-map", "[v]", "-f", "framemd5", path("o.txt")])
+            return try String(contentsOfFile: path("o.txt"), encoding: .utf8)
+        }
         func mean(_ x: [UInt8], _ channel: Int) -> Double {
             var sum = 0
             for i in stride(from: channel, to: x.count, by: 3) { sum += Int(x[i]) }
@@ -398,8 +411,9 @@ final class VideoTests: XCTestCase {
                 XCTAssertGreaterThan(mean(x, 0), mean(x, 2) + 8, "quente puxa para o vermelho")
                 // nada é sorteado: repetir dá os mesmos quadros
                 if strength == .light {
-                    let again = try await made { $0.level = strength; $0.texture = texture }
-                    XCTAssertTrue(x == again, "o mesmo vídeo saiu diferente")
+                    let once = try await frames { $0.level = strength; $0.texture = texture }
+                    let again = try await frames { $0.level = strength; $0.texture = texture }
+                    XCTAssertTrue(once.contains("0,") && once == again, "o mesmo vídeo saiu diferente")
                 }
             }
         }
