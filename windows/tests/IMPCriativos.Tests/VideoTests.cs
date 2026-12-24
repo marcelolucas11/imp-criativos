@@ -456,7 +456,9 @@ public class VideoRenderTests : IDisposable
             Assert.True(change > 6, $"{texture} {level}: {change:0.0}");
             Assert.True(Mean(x, 0) > Mean(x, 2) + 8, "quente puxa para o vermelho");
             // nada é sorteado: repetir dá os mesmos quadros
-            if (level == VideoLevel.Light) Assert.True(x.AsSpan().SequenceEqual(await Made(film)), "o mesmo vídeo saiu diferente");
+            if (level != VideoLevel.Light) continue;
+            var again = await Made(film);
+            Assert.True(x.SequenceEqual(again), "o mesmo vídeo saiu diferente");
         }
         var mono = await Made(new VideoFilm { Level = VideoLevel.Moderate, Tint = VideoTint.Mono, Texture = VideoFilmTexture.None });
         Assert.InRange(Mean(mono, 0) - Mean(mono, 2), -2, 2);

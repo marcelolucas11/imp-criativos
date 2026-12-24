@@ -88,14 +88,14 @@ public sealed class VideoFilm
         }
     }
 
-    /// <summary>Grão, por cima de tudo (a semente do FFmpeg é fixa).</summary>
+    /// <summary>Grão, por cima de tudo. A semente do FFmpeg é fixa; com mais de um núcleo a ordem do trabalho mudaria o desenho, por isso <c>threads=1</c>.</summary>
     [JsonIgnore]
     public string After
     {
         get
         {
             var g = Level.Amount(Grain) / 100;
-            return g > 0 ? $"noise=c0s={VideoPlan.Round(14 + 36 * g)}:c0f=t" : "";
+            return g > 0 ? $"noise=c0s={VideoPlan.Round(14 + 36 * g)}:c0f=t:threads=1" : "";
         }
     }
 }
