@@ -186,6 +186,8 @@ public static class VideoLabels
         _ => 1.20,
     };
 
+    public static string Label(this VideoTextEntry v) => v switch { VideoTextEntry.None => "Aparecer", VideoTextEntry.Slide => "Deslizar", _ => "Salto" };
+
     public static string Label(this VideoTextSlot v) => v switch { VideoTextSlot.Title => "Título", VideoTextSlot.Call => "Chamada", _ => "CTA" };
 
     public static string Hint(this VideoTextSlot v) => v switch
@@ -219,13 +221,19 @@ public static class VideoLabels
     public const string DuckHint = "Baixar a trilha vale quando o som é Somar trilha.";
     public const string FilmHint = "Cor, vinheta, textura e grão à vista, no vídeo principal. Capa, final, logo e textos ficam limpos. O grão deixa o arquivo maior e o lote mais demorado.";
     public const string LetterHint = "Desenha a textura dentro das letras. No branco aparecem só as sombras; com cor ou degradê o efeito é maior.";
+    public const string OpeningHint = "Cada abertura faz o vídeo começar num ponto diferente e vira uma versão. Com menos de 0,5 s de diferença, duas contam como a mesma.";
+    public const string PaceHint = "Cada ritmo vira uma versão, sem mudar o tom da voz. Com menos de 0,1× de diferença, dois contam como o mesmo.";
+    public const string EntryHint = "Deslizar entra pelo lado esquerdo; Salto cai e quica. Depois da entrada, o texto fica parado para leitura. O Antes / Depois mostra o texto já parado: para ver o movimento, use Assistir prévia. Se o texto entra em 0 s e não há capa, o primeiro quadro sai sem ele.";
+    public const string VersionsHint = "Mais capas, aberturas, ritmos, textos ou trilhas geram uma versão para cada combinação. O total aparece na barra de baixo.";
+    public const string DrawHint = "Quando há combinações demais, o app escolhe algumas para cada vídeo. Todas as opções aparecem sempre que cabem, misturadas entre si o máximo possível.";
+    public const string SeedHint = "A mesma seed, com as mesmas opções e os vídeos na mesma ordem, repete as mesmas combinações. Ela também fica no relatório.";
     public const string PresetHint = "Guarda todas as opções desta tela (textos, capas, final, logo, som e saída) para usar de novo, por exemplo um preset por cliente.";
     public const string ReportHint = "O hash novo identifica o arquivo, não o conteúdo: a Meta continua reconhecendo o vídeo. O que conta como criativo diferente é o que muda na tela e no som.";
     public const string SafeAreaHint = "Nas faixas vermelhas ficam o nome da página, a legenda e os botões da Meta. Deixe texto e logo fora delas.";
 }
 
 /// <summary>Opções do lote, guardadas nas preferências (<c>videoEditor.options</c>).</summary>
-public sealed class VideoOptions : IEquatable<VideoOptions>
+public sealed partial class VideoOptions : IEquatable<VideoOptions>
 {
     public VideoMode Mode { get; set; } = VideoMode.Edit;
     public VideoFormat Format { get; set; } = VideoFormat.Story;
@@ -247,6 +255,10 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
     public double TrimStart { get; set; }
     public double TrimEnd { get; set; }
     public double Speed { get; set; } = 1;
+    /// <summary>1.0.0-beta.35: outros pontos de início para testar, além de <see cref="TrimStart"/>. Uma versão para cada.</summary>
+    public List<double> MoreStarts { get; set; } = new();
+    /// <summary>Outras velocidades para testar, além de <see cref="Speed"/>.</summary>
+    public List<double> MoreSpeeds { get; set; } = new();
     public VideoLimit Limit { get; set; } = VideoLimit.None;
 
     public double Brightness { get; set; }
@@ -284,6 +296,12 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
     public VideoVoice Voice { get; set; } = new();
     public VideoFilm Film { get; set; } = new();
 
+    // 1.0.0-beta.35: sorteio de combinações
+    public bool Draw { get; set; }
+    /// <summary>Versões sorteadas para cada vídeo.</summary>
+    public int DrawCount { get; set; } = 10;
+    public string Seed { get; set; } = "";
+
     public bool CleanMetadata { get; set; } = true;
     public VideoQuality Quality { get; set; } = VideoQuality.Standard;
     public VideoRate Rate { get; set; } = VideoRate.Keep;
@@ -291,6 +309,7 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
     public string Prefix { get; set; } = "video";
 
     public static readonly (double Lo, double Hi) TrimRange = (0, 10);
+    public static readonly (double Lo, double Hi) StartRange = (0, 30);
     public static readonly (double Lo, double Hi) SpeedRange = (0.5, 2);
     public static readonly (double Lo, double Hi) AdjustRange = (-30, 30);
     public static readonly (double Lo, double Hi) ZoomRange = (100, 150);
@@ -304,14 +323,16 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
     public const int EndSecondsMax = 10;
     public const int MaxCovers = 10;
     public const int MaxMusics = 5;
-    /// <summary>Versões de cada vídeo (capas × textos × trilhas).</summary>
+    public const int MaxOpenings = 5;
+    public const int MaxPaces = 3;
+    /// <summary>Diferença mínima entre duas aberturas (segundos) e entre dois ritmos.</summary>
+    public const double OpeningGap = 0.5, PaceGap = 0.1;
+    /// <summary>Versões de cada vídeo (capas × aberturas × ritmos × textos × trilhas, ou o que for sorteado).</summary>
     public const int MaxVersions = 50;
 
     [JsonIgnore]
     public VideoTextLayer this[VideoTextSlot slot] => slot switch { VideoTextSlot.Title => Title, VideoTextSlot.Call => Call, _ => Cta };
 
-    /// <summary>Capas em uso (só no modo Editar e com a chave ligada).</summary>
-    [JsonIgnore] public List<string> Covers => Mode == VideoMode.Edit && CoverEnabled ? CoverFiles.Take(MaxCovers).ToList() : new List<string>();
     /// <summary>Voz e som e Visual de filme juntos: o nível que os dois têm em comum, ou Personalizado.</summary>
     [JsonIgnore]
     public VideoLevel Finish
@@ -322,80 +343,6 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
 
     /// <summary>O tratamento da voz precisa do som do próprio vídeo.</summary>
     [JsonIgnore] public bool UsesVoice => Mode == VideoMode.Edit && Sound is VideoSound.Keep or VideoSound.Mix && Voice.Level != VideoLevel.Off;
-
-    /// <summary>Trilhas em uso.</summary>
-    [JsonIgnore] public List<string> Musics => UsesMusic ? MusicFiles.Take(MaxMusics).ToList() : new List<string>();
-    /// <summary>Textos em uso num campo (só no modo Editar e com a chave ligada).</summary>
-    public List<string> Written(VideoTextSlot slot) => Mode == VideoMode.Edit && this[slot].Enabled ? this[slot].Written : new List<string>();
-    private int CoverVersions => CoverUse == VideoCoverUse.All ? Math.Max(1, Covers.Count) : 1;
-    /// <summary>Quantos arquivos saem de cada vídeo.</summary>
-    [JsonIgnore]
-    public int Versions => VideoLabels.All<VideoTextSlot>().Aggregate(CoverVersions * Math.Max(1, Musics.Count), (n, slot) => n * Math.Max(1, Written(slot).Count));
-
-    /// <summary>Todas as combinações, na ordem em que são gravadas: a capa muda por último.</summary>
-    [JsonIgnore]
-    public List<VideoVersion> VersionList
-    {
-        get
-        {
-            int titles = Math.Max(1, Written(VideoTextSlot.Title).Count), calls = Math.Max(1, Written(VideoTextSlot.Call).Count), ctas = Math.Max(1, Written(VideoTextSlot.Cta).Count);
-            int covers = CoverVersions, musics = Math.Max(1, Musics.Count);
-            var list = new List<VideoVersion>();
-            for (var cover = 0; cover < covers; cover++)
-                for (var title = 0; title < titles; title++)
-                    for (var call = 0; call < calls; call++)
-                        for (var cta = 0; cta < ctas; cta++)
-                            for (var music = 0; music < musics; music++)
-                                list.Add(new VideoVersion(cover, title, call, cta, music));
-            return list;
-        }
-    }
-
-    /// <summary>Capa do vídeo na posição <paramref name="index"/> (a partir de 0).</summary>
-    public string? CoverFor(VideoVersion v, int index)
-    {
-        var list = Covers;
-        if (list.Count == 0) return null;
-        return CoverUse == VideoCoverUse.All ? list[Math.Min(v.Cover, list.Count - 1)] : list[index % list.Count];
-    }
-
-    public string? TextFor(VideoVersion v, VideoTextSlot slot)
-    {
-        var list = Written(slot);
-        return list.Count == 0 ? null : list[Math.Min(v[slot], list.Count - 1)];
-    }
-
-    public string? MusicFor(VideoVersion v)
-    {
-        var list = Musics;
-        return list.Count == 0 ? null : list[Math.Min(v.Music, list.Count - 1)];
-    }
-
-    /// <summary>"12 versões (2 capas × 3 títulos × 2 trilhas)", ou vazio quando sai uma só.</summary>
-    [JsonIgnore]
-    public string VersionsText
-    {
-        get
-        {
-            var parts = new List<string>();
-            if (CoverVersions > 1) parts.Add($"{CoverVersions} capas");
-            foreach (var (slot, name) in new[] { (VideoTextSlot.Title, "títulos"), (VideoTextSlot.Call, "chamadas"), (VideoTextSlot.Cta, "CTAs") })
-                if (Written(slot).Count > 1) parts.Add($"{Written(slot).Count} {name}");
-            if (Musics.Count > 1) parts.Add($"{Musics.Count} trilhas");
-            return parts.Count == 0 ? "" : $"{Versions} versões ({string.Join(" × ", parts)})";
-        }
-    }
-
-    /// <summary>"capa 2 · título 1", para a prévia.</summary>
-    public string VersionLabel(VideoVersion v)
-    {
-        var parts = new List<string>();
-        if (CoverVersions > 1) parts.Add($"capa {v.Cover + 1}");
-        foreach (var (slot, name) in new[] { (VideoTextSlot.Title, "título"), (VideoTextSlot.Call, "chamada"), (VideoTextSlot.Cta, "CTA") })
-            if (Written(slot).Count > 1) parts.Add($"{name} {v[slot] + 1}");
-        if (Musics.Count > 1) parts.Add($"trilha {v.Music + 1}");
-        return string.Join(" · ", parts);
-    }
 
     [JsonIgnore] public bool UsesEnd => Mode == VideoMode.Edit && EndEnabled;
     [JsonIgnore] public bool UsesLogo => Mode == VideoMode.Edit && LogoEnabled;
@@ -414,7 +361,7 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
             if (UsesMusic && MusicFiles.Count == 0) return "Falta escolher a trilha.";
             foreach (var slot in VideoLabels.All<VideoTextSlot>())
                 if (this[slot].Enabled && Written(slot).Count == 0) return $"Falta escrever o texto em {slot.Label()}.";
-            if (Versions > MaxVersions) return $"São {Versions} versões por vídeo e o limite é {MaxVersions}. Tire algumas capas, textos ou trilhas.";
+            if (Versions > MaxVersions) return $"São {Versions} versões por vídeo e o limite é {MaxVersions}. Tire algumas opções ou ligue Sortear combinações, em Versões.";
             return null;
         }
     }
@@ -423,12 +370,6 @@ public sealed class VideoOptions : IEquatable<VideoOptions>
     public bool Equals(VideoOptions? other) => other != null && Json.Serialize(this, false) == Json.Serialize(other, false);
     public override bool Equals(object? obj) => Equals(obj as VideoOptions);
     public override int GetHashCode() => 0;
-}
-
-/// <summary>Uma combinação de capa, textos e trilha (posições a partir de 0).</summary>
-public sealed record VideoVersion(int Cover = 0, int Title = 0, int Call = 0, int Cta = 0, int Music = 0)
-{
-    public int this[VideoTextSlot slot] => slot switch { VideoTextSlot.Title => Title, VideoTextSlot.Call => Call, _ => Cta };
 }
 
 /// <summary>O que o ffprobe diz de um arquivo de vídeo ou de som.</summary>

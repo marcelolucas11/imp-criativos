@@ -1,5 +1,19 @@
 # Histórico de versões
 
+## [1.0.0-beta.35] — 2026-12-24
+
+**Editor de vídeo: aberturas, ritmos, sorteio de combinações e entrada animada dos textos**
+
+Mac e Windows. Tudo na mesma passagem de codificação.
+
+- **Aberturas:** em Corte e ritmo, marque até 5 pontos de início. O vídeo sai em uma versão para cada, começando em cada ponto.
+- **Ritmos:** até 3 velocidades, uma versão para cada, sem mudar o tom da voz.
+- **Sorteio de combinações, com seed:** antes, passar de 50 combinações por vídeo travava o lote. Agora o app escolhe quantas você quiser (de 1 a 50) para cada vídeo, e todas as capas, aberturas, ritmos, textos e trilhas aparecem sempre que cabem, bem misturadas entre si. A mesma seed repete as mesmas combinações; o botão Nova seed troca o sorteio.
+- **Entrada dos textos:** Aparecer, Deslizar ou Salto, em Estilo e tempo. Depois da entrada, o texto fica parado para leitura.
+- **Relatório:** mostra o que cada versão usou. A planilha ganhou as colunas Seed, Capa, Abertura, Velocidade, Título, Chamada, CTA, Trilha, Final e Ajustes, para comparar com os resultados do Gerenciador. Texto que começa com =, +, - ou @ não vira mais fórmula no Excel.
+- **Nomes:** os arquivos mostram a abertura e o ritmo (`video_001_capa1_abertura2_ritmo1_titulo2.mp4`).
+- **Testes novos:** vídeos com largura ou altura ímpar e vídeos sem som.
+
 ## [1.0.0-beta.34] — 2026-12-24
 
 **Editor de vídeo: voz e som, visual de filme e textura nas letras**

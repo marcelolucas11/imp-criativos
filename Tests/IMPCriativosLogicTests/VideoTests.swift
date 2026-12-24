@@ -106,6 +106,47 @@ final class VideoTests: XCTestCase {
         o.sound = .mix
         o.musicFiles = ["a.mp3", "b.mp3"]
         XCTAssertTrue(o.missing?.contains("100 versões") ?? false, o.missing ?? "nil")
+        // 1.0.0-beta.35: o sorteio resolve o excesso
+        o.draw = true
+        XCTAssertNil(o.missing)
+        XCTAssertEqual([o.versionList.count, o.combinations], [10, 100])
+    }
+
+    // MARK: 1.0.0-beta.35, aberturas, ritmos e sorteio
+
+    func testDrawRepeatsWithTheSameSeedAndShowsEveryOption() {
+        let sizes = [3, 4, 2, 3, 1, 1, 2]
+        var different = 0
+        for i in 0..<40 {
+            let picked = VideoDraw.pick(sizes, count: 9, seed: "s\(i)", index: i)
+            XCTAssertEqual(picked, VideoDraw.pick(sizes, count: 9, seed: "s\(i)", index: i))
+            XCTAssertEqual(Set(picked).count, 9)
+            XCTAssertTrue(picked.allSatisfy { (0..<144).contains($0) })
+            if picked != VideoDraw.pick(sizes, count: 9, seed: "s\(i)", index: i + 1) { different += 1 }
+            var step = 1
+            for size in sizes.reversed() {
+                let shown = Set(picked.map { $0 / step % size })
+                XCTAssertEqual(shown.count, size)
+                step *= size
+            }
+        }
+        // cada vídeo da lista tem o seu sorteio
+        XCTAssertGreaterThan(different, 35)
+        XCTAssertEqual(VideoDraw.pick([2, 3], count: 50, seed: "x", index: 0), Array(0..<6))
+        // 2 capas × 2 aberturas × 2 títulos em 4 versões: cada opção sai com todas as outras
+        for i in 0..<50 { XCTAssertEqual(VideoDraw.mixed(VideoDraw.pick([2, 2, 1, 2], count: 4, seed: "2026", index: i), [2, 2, 1, 2]), 12) }
+        XCTAssertEqual(VideoDraw.newSeed().count, 6)
+    }
+
+    func testOpeningsAndPacesBecomeVersions() {
+        var o = options { $0.trimStart = 1; $0.moreStarts = [1.2, 4]; $0.speed = 1; $0.moreSpeeds = [1.3] }
+        XCTAssertEqual(o.versionsText, "4 versões (2 aberturas × 2 ritmos)")
+        XCTAssertEqual(o.versionList.map { VideoNames.tail(o, $0) }, ["_abertura1_ritmo1", "_abertura1_ritmo2", "_abertura2_ritmo1", "_abertura2_ritmo2"])
+        let last = o.resolved(o.version(4, index: 0))
+        XCTAssertEqual([last.trimStart, last.speed, Double(last.versions)], [4, 1.3, 1])
+        XCTAssertEqual([o.trimStart, o.nextStart], [1, 6])
+        o.mode = .clean
+        XCTAssertEqual(o.versions, 1)
     }
 
     func testTextsFitTheScreenInEveryFont() throws {
@@ -287,6 +328,63 @@ final class VideoTests: XCTestCase {
         for (name, expected) in [("a.mp4", ["vermelho", "azul"]), ("b.mp4", ["azul", "vermelho"])] {
             let left = try await point(name, 200, 900), right = try await point(name, 860, 900)
             XCTAssertEqual([left[5], right[5]], expected, name)
+        }
+    }
+
+    // MARK: 1.0.0-beta.35, vídeos de verdade
+
+    func testEachVersionStartsAndRunsAsChosen() async throws {
+        try needsFFmpeg()
+        try await VideoTools.run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=360x640:r=30:d=1", "-f", "lavfi", "-i", "color=blue:s=360x640:r=30:d=1",
+                                            "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path("m.mp4")])
+        let o = options { $0.moreStarts = [1.5]; $0.moreSpeeds = [2] }
+        var made: [String] = []
+        for v in o.versionList {
+            try await render(o.resolved(v), main: path("m.mp4"), to: "o.mp4")
+            let f = try await frames(path("o.mp4"))
+            made.append("\(f.count) \(f.first ?? "") \(f.last ?? "")")
+        }
+        XCTAssertEqual(made, ["60 vermelho azul", "30 vermelho azul", "15 azul azul", "8 azul azul"])
+    }
+
+    func testAnimatedTextArrivesAndStaysStill() async throws {
+        try needsFFmpeg()
+        let main = try await video("m.mp4", "green", "360x640", 4, sound: false)
+        // (entrada, ponto por onde o texto só passa)
+        for (entry, x, y) in [(VideoTextEntry.slide, 100, 750), (.bounce, 540, 630)] {
+            let l = layer(.call) { $0.texts = ["x"]; $0.start = 1; $0.entry = entry; $0.position = 50 }
+            let shown = VideoTextPicture(path: try picture("t.png", 1, 0, 0, w: 300, h: 200), size: .init(w: 300, h: 200), layer: l, slot: .call)
+            try await render(VideoOptions(), main: main, texts: [shown], to: "o.mp4")
+            let middle = try await point("o.mp4", 540, 750), way = try await point("o.mp4", x, y)
+            XCTAssertEqual([middle.count, way.count], [120, 120])
+            guard middle.count == 120, way.count == 120 else { return }
+            XCTAssertEqual(Set(middle[..<30]), ["verde"], "\(entry)")
+            XCTAssertEqual(Set(middle[57...]), ["vermelho"], "\(entry)")
+            XCTAssertTrue(way[30..<56].contains("vermelho"), "\(entry)")
+            XCTAssertEqual(Set(way[57...]), ["verde"], "\(entry)")
+        }
+    }
+
+    func testOddSizesAndSilentVideosWork() async throws {
+        try needsFFmpeg()
+        for (w, h, sound) in [(607, 1079, false), (853, 481, true)] {
+            var a = ["-v", "error", "-y", "-f", "lavfi", "-i", "color=green:s=\(w)x\(h):r=30:d=0.5,format=yuv444p"]
+            if sound { a += ["-f", "lavfi", "-i", "sine=440:d=0.5", "-c:a", "aac"] }
+            try await VideoTools.run("ffmpeg", a + ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv444p", path("m.mp4")])
+            let info = try await VideoTools.probe(path("m.mp4"))
+            XCTAssertEqual([info.width, info.height], [w, h])
+            XCTAssertEqual(info.hasAudio, sound)
+            for format in [VideoFormat.original, .story] {
+                for fit in VideoFit.allCases {
+                    let o = options { $0.format = format; $0.fit = fit; $0.zoom = 113 }
+                    try await render(o, main: path("m.mp4"), to: "o.mp4")
+                    let r = try await VideoTools.probe(path("o.mp4"))
+                    let size = VideoPlan.size(o, info)
+                    XCTAssertEqual([r.width % 2, r.height % 2, r.width, r.height], [0, 0, size.w, size.h])
+                    XCTAssertEqual(r.hasAudio, sound)
+                    XCTAssertEqual(r.duration, 0.5, accuracy: 0.05)
+                }
+            }
         }
     }
 

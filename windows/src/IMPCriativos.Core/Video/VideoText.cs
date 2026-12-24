@@ -15,6 +15,9 @@ public enum VideoFont { Impact, Tall, Modern, Fun, Hand, Script }
 /// <summary>Os três textos que cabem na tela.</summary>
 public enum VideoTextSlot { Title, Call, Cta }
 
+/// <summary>1.0.0-beta.35: como o texto entra na tela. Depois da entrada ele fica parado.</summary>
+public enum VideoTextEntry { None, Slide, Bounce }
+
 /// <summary>Um texto da tela: as variações escritas e o estilo, que vale para todas elas.</summary>
 public sealed class VideoTextLayer
 {
@@ -49,6 +52,7 @@ public sealed class VideoTextLayer
     /// <summary>Quanto tempo fica na tela; 0 = até o fim.</summary>
     public double Seconds { get; set; }
     public bool Fade { get; set; }
+    public VideoTextEntry Entry { get; set; } = VideoTextEntry.None;
 
     public const int MaxTexts = 5;
     public static readonly (double Lo, double Hi) SizeRange = (3, 25);

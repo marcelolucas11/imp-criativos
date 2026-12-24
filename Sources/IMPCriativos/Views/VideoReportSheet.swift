@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 1.0.0-beta.33: conferência do último lote — hash antes e depois e metadados de cada arquivo.
+/// 1.0.0-beta.33: conferência do último lote — o que cada versão usou, hash antes e depois e metadados.
 struct VideoReportSheet: View {
     @ObservedObject private var batch = VideoBatch.shared
     @Environment(\.dismiss) private var dismiss
@@ -43,6 +43,9 @@ struct VideoReportSheet: View {
                     Image(systemName: row.fine ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(row.fine ? Brand.success : Brand.warning)
                     Text(row.output).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     Text("de \(row.source)").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                if !row.choices.isEmpty {
+                    Text(row.choices).font(.caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 pair("SHA-256", row.before.sha256, row.after.sha256)
                 pair("MD5", row.before.md5, row.after.md5)

@@ -193,11 +193,11 @@ public static class Kit
     }
 
     /// <summary>Nome à esquerda (quebra linha), slider e valor à direita. Cabe também na janela mais estreita.</summary>
-    public static Grid SliderRow(string title, Slider slider, TextBlock value)
+    public static Grid SliderRow(string title, Slider slider, TextBlock value, double valueWidth = 92)
     {
         slider.MinWidth = 0;
         slider.Width = 130;
-        value.Width = 92;
+        value.Width = valueWidth;
         value.TextAlignment = TextAlignment.Right;
         value.VerticalAlignment = VerticalAlignment.Center;
         return FieldRow(title, U.H(6, slider, value));

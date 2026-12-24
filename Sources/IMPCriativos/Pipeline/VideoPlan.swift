@@ -51,6 +51,13 @@ enum VideoPlan {
 
     private static let posix = Locale(identifier: "en_US_POSIX")
     static func n(_ v: Double) -> String { String(format: "%.3f", locale: posix, v) }
+    /// Número curto para textos: 1,15 · 0,5 · 2.
+    static func plain(_ v: Double) -> String {
+        var s = n(v)
+        while s.hasSuffix("0") { s.removeLast() }
+        if s.hasSuffix(".") { s.removeLast() }
+        return s == "-0" ? "0" : s.replacingOccurrences(of: ".", with: ",")
+    }
     static func t(_ v: Double) -> String { String(format: "%.6f", locale: posix, v) }
     static func round(_ v: Double) -> Int { Int(v.rounded()) }
     private static func even(_ v: Double) -> Int { max(2, round(v / 2) * 2) }
@@ -261,16 +268,23 @@ enum VideoPlan {
         let k = Double(w) / Double(max(full.w, 1))
         let room = VideoText.area(Size(w: w, h: h), safe: o.textSafe)
         var shape = "[\(input):v]format=rgba,scale=\(even(Double(p.size.w) * k)):\(even(Double(p.size.h) * k)):flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva420p"
-        var enable = ""
+        var enable = "", x = "(W-w)/2", y = "\(n(room.top))+(\(n(room.height))-h)*\(n(p.layer.position / 100))"
         if let clock, let s = span(p.layer, clock.seconds(clock.mainFrames)) {
             let ends = p.layer.seconds > 0 && s.to < clock.seconds(clock.mainFrames)
-            if p.layer.fade {
-                shape += ",loop=loop=-1:size=1:start=0,fps=\(clock.rate),trim=end_frame=\(clock.mainFrames),fade=t=in:st=\(t(s.from)):d=0.300:alpha=1"
-                if ends { shape += ",fade=t=out:st=\(t(max(s.from, s.to - 0.3))):d=0.300:alpha=1" }
+            // o salto surge no meio da tela: uma passagem curta tira o aparecimento seco
+            let soft = p.layer.fade ? 0.3 : p.layer.entry == .bounce ? 0.15 : 0
+            if soft > 0 {
+                shape += ",loop=loop=-1:size=1:start=0,fps=\(clock.rate),trim=end_frame=\(clock.mainFrames),fade=t=in:st=\(t(s.from)):d=\(n(soft)):alpha=1"
+                if ends, p.layer.fade { shape += ",fade=t=out:st=\(t(max(s.from, s.to - 0.3))):d=0.300:alpha=1" }
             }
             if s.from > 0 || ends { enable = ":enable='gte(t,\(t(s.from)))" + (ends ? "*lt(t,\(t(s.to)))'" : "'") }
+            let u = "(t-\(t(s.from)))"
+            // meio segundo, freando até parar no lugar
+            if p.layer.entry == .slide { x = "'(W-w)/2-(W+w)/2*pow(1-clip(\(u)/0.500,0,1),3)'" }
+            // cai de 12% da altura e quica duas vezes, cada vez menos, até 0,833 s
+            if p.layer.entry == .bounce { y = "'\(y)-\(n(Double(h) * 0.12))*between(\(u),0,0.833)*exp(-4*\(u))*abs(cos(9.425*\(u)))'" }
         }
-        return shape + "[\(output)t];[\(video)][\(output)t]overlay=(W-w)/2:\(n(room.top))+(\(n(room.height))-h)*\(n(p.layer.position / 100))\(enable)[\(output)]"
+        return shape + "[\(output)t];[\(video)][\(output)t]overlay=\(x):\(y)\(enable)[\(output)]"
     }
 
     /// Visual de filme: cor e vinheta, textura e grão. A poeira muda de lugar 12 vezes por segundo, num passeio fixo.
@@ -587,13 +601,40 @@ enum VideoPlan {
         if !s.texts.isEmpty { parts.append(s.texts.count == 1 ? "1 texto" : "\(s.texts.count) textos") }
         if o.film.level != .off { parts.append("visual de filme") }
         if o.usesVoice, s.info.hasAudio { parts.append("voz tratada") }
-        if o.speed != 1 {
-            var v = String(n(o.speed).dropLast())
-            while v.hasSuffix("0") { v.removeLast() }
-            if v.hasSuffix(".") { v.removeLast() }
-            parts.append(v.replacingOccurrences(of: ".", with: ",") + "×")
-        }
+        if o.speed != 1 { parts.append(plain(o.speed) + "×") }
         parts.append(o.cleanMetadata ? "sem metadados" : "com os metadados do original")
+        return parts.joined(separator: " · ")
+    }
+
+    /// 1.0.0-beta.35: o que foi ajustado, com os valores, em uma linha do relatório. Recebe as opções já com a abertura e o ritmo da versão.
+    static func adjustments(_ o: VideoOptions) -> String {
+        if o.mode == .clean { return "só limpeza, sem recodificar" }
+        func signed(_ v: Double) -> String { (v > 0 ? "+" : "−") + plain(abs(v)) + "%" }
+        var parts = ["formato \(o.format.label)", o.fit.label.lowercased()]
+        if o.trimEnd > 0 { parts.append("\(plain(o.trimEnd)) s a menos no fim") }
+        if o.limit != .none { parts.append("até \(o.limit.label)") }
+        for (name, v) in [("brilho", o.brightness), ("contraste", o.contrast), ("saturação", o.saturation), ("tons médios", o.gamma)] where v != 0 {
+            parts.append("\(name) \(signed(v))")
+        }
+        if o.sharpen { parts.append("mais nitidez") }
+        if o.zoom > 100 { parts.append("zoom \(plain(o.zoom))%") }
+        if o.mirror { parts.append("espelhado") }
+        let f = o.film
+        if f.level != .off {
+            let own = f.level == .custom ? ", cor \(plain(f.tintAmount)), vinheta \(plain(f.vignette)), textura \(plain(f.textureAmount)), grão \(plain(f.grain))" : ""
+            parts.append("visual de filme \(f.level.label) (\(f.tint.label), \(f.texture.label)\(own))")
+        }
+        if o.usesVoice {
+            let own = o.voice.level == .custom ? " (chiado \(plain(o.voice.denoise)), clareza \(plain(o.voice.clarity)), trilha \(plain(o.voice.duck)))" : ""
+            parts.append("voz e som \(o.voice.level.label)\(own)")
+        }
+        for slot in VideoTextSlot.allCases where !o.written(slot).isEmpty && o[slot].entry != .none { parts.append("\(slot.label) com entrada \(o[slot].entry.label)") }
+        if o.usesLogo { parts.append("logo ou selo") }
+        parts.append(o.sound == .mute ? "sem som" : "som: \(o.sound.label)" + (o.usesMusic ? " a \(plain(o.musicVolume))%" : ""))
+        if o.levelSound, o.sound != .mute { parts.append("volume nivelado") }
+        if o.rate == .fps30 { parts.append("30 fps") }
+        parts.append("qualidade \(o.quality.label)")
+        parts.append(o.cleanMetadata ? "sem metadados" : "metadados mantidos")
         return parts.joined(separator: " · ")
     }
 
@@ -619,6 +660,8 @@ enum VideoNames {
     /// O que diferencia uma versão das outras: `_capa2_titulo1_trilha3`. Só entra o que tem mais de uma opção.
     static func tail(_ o: VideoOptions, _ v: VideoVersion) -> String {
         var tail = coverTail(o, v)
+        if o.openings.count > 1 { tail += "_abertura\(v.opening + 1)" }
+        if o.paces.count > 1 { tail += "_ritmo\(v.pace + 1)" }
         for slot in VideoTextSlot.allCases where o.written(slot).count > 1 { tail += "_\(slot.tag)\(v[slot] + 1)" }
         if o.musics.count > 1 { tail += "_trilha\(v.music + 1)" }
         return tail

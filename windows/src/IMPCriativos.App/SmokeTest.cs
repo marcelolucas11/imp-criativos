@@ -384,6 +384,13 @@ public static class SmokeTest
                 o.Finish = VideoLevel.Moderate;
                 o.Film.Level = VideoLevel.Custom;
                 o.Film.Grain = 30;
+                // 1.0.0-beta.35: 2 capas × 2 aberturas × 2 títulos = 8 combinações, 4 sorteadas para cada vídeo
+                o.MoreStarts = new() { 1 };
+                o.Draw = true;
+                o.DrawCount = 4;
+                o.Seed = "2026";
+                o.Title.Entry = VideoTextEntry.Bounce;
+                o.Cta.Entry = VideoTextEntry.Slide;
             });
             editor.SavePreset("Cliente de exemplo");
             Check(editor.Presets.Count == 1, "preset salvo");
@@ -399,7 +406,7 @@ public static class SmokeTest
             Check(ClickButton(window, "9:16") && editor.Options.Format == VideoFormat.Story, "clicar em 9:16 volta o formato");
             await Pump(400);
             var part = 0;
-            foreach (var at in new[] { 0.16, 0.32, 0.48, 0.64, 0.8 })
+            foreach (var at in new[] { 0.16, 0.36, 0.48, 0.61, 0.8 })
             {
                 Scroll(window, at);
                 await Pump(400);
@@ -420,20 +427,23 @@ public static class SmokeTest
             await editor.Start();
             await WaitFor(() => !editor.Running, 400000);
             Check(editor.DoneCount == 2 && editor.WrittenOutputs == 8,
-                $"Editor de vídeo gravou 8 arquivos, um por capa e título ({editor.WrittenOutputs})" + string.Concat(editor.Items.Where(i => i.Status.Message != null).Select(i => $" {i.Status.Message}")));
+                $"Editor de vídeo gravou 8 arquivos, 4 combinações por vídeo ({editor.WrittenOutputs})" + string.Concat(editor.Items.Where(i => i.Status.Message != null).Select(i => $" {i.Status.Message}")));
             Scroll(window, 0);
             await Pump(700);
             Capture(window, Path.Combine(shots, "16-editor-de-video-pronto.png"));
             var report = editor.Report;
             Check(report.Count == 8 && report.All(r => r.Fine), "relatório: " + string.Join(" | ", report.Select(r => $"{r.Output}: {r.Metadata}")));
             Check(File.Exists(Path.Combine(editor.LastRunFolder!, VideoReport.FileName)), "planilha do relatório gravada");
+            Check(report.All(r => r.Applied.Count == VideoReport.Columns.Length && r.Applied[0].StartsWith("2026", StringComparison.Ordinal)), "relatório com a seed e as opções de cada versão");
+            var names = Directory.GetFiles(editor.LastRunFolder!, "*.mp4").Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal).ToList();
+            Check(names.All(n => n.Contains("_abertura") && n.Contains("_titulo")), "nomes com a abertura e o título: " + string.Join(", ", names));
             var sheet = new VideoReportWindow { Owner = window, Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual };
             sheet.Show();
             await Pump(600);
             Capture(sheet, Path.Combine(shots, "17-relatorio-do-lote.png"));
             sheet.Close();
             // um quadro do resultado, para conferir o desenho dos textos
-            await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-y", "-ss", "2", "-i", Path.Combine(editor.LastRunFolder!, "video_001_capa1_titulo1.mp4"), "-frames:v", "1", "-vf", "scale=540:-2,format=yuvj420p", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", Path.Combine(shots, "..", "previas", "18-quadro-do-video.jpg") });
+            await VideoTools.Run("ffmpeg", new[] { "-v", "error", "-y", "-ss", "2", "-i", Path.Combine(editor.LastRunFolder!, names[0]), "-frames:v", "1", "-vf", "scale=540:-2,format=yuvj420p", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-update", "1", Path.Combine(shots, "..", "previas", "18-quadro-do-video.jpg") });
             foreach (var file in Directory.GetFiles(editor.LastRunFolder!, "*.mp4"))
             {
                 var info = await VideoTools.Probe(file);

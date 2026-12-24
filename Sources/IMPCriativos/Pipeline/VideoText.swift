@@ -84,6 +84,20 @@ enum VideoTextSlot: String, CaseIterable, Identifiable {
     }
 }
 
+/// 1.0.0-beta.35: como o texto entra na tela. Depois da entrada ele fica parado.
+enum VideoTextEntry: String, CaseIterable, Identifiable, Codable {
+    case none, slide, bounce
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .none: return "Aparecer"
+        case .slide: return "Deslizar"
+        case .bounce: return "Salto"
+        }
+    }
+}
+
 /// Um texto da tela: as variações escritas e o estilo, que vale para todas elas.
 struct VideoTextLayer: Codable, Equatable {
     var enabled = false
@@ -117,6 +131,7 @@ struct VideoTextLayer: Codable, Equatable {
     /// Quanto tempo fica na tela; 0 = até o fim.
     var seconds = 0.0
     var fade = false
+    var entry: VideoTextEntry = .none
 
     static let maxTexts = 5
     static let sizeRange: ClosedRange<Double> = 3...25
@@ -182,6 +197,7 @@ struct VideoTextLayer: Codable, Equatable {
         start = v(.start, start)
         seconds = v(.seconds, seconds)
         fade = v(.fade, fade)
+        entry = v(.entry, entry)
     }
 }
 

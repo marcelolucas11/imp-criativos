@@ -8,7 +8,7 @@ using IMPCriativos.Core.Video;
 
 namespace IMPCriativos.App.Views;
 
-/// <summary>1.0.0-beta.33: conferência do último lote — hash antes e depois e metadados de cada arquivo.</summary>
+/// <summary>1.0.0-beta.33: conferência do último lote — o que cada versão usou, hash antes e depois e metadados.</summary>
 public sealed class VideoReportWindow : Window
 {
     public static void Open(Window? owner) => new VideoReportWindow { Owner = owner }.ShowDialog();
@@ -49,7 +49,7 @@ public sealed class VideoReportWindow : Window
     {
         var mark = Kit.Icon(row.Fine ? Ico.Check : Ico.Warning, 13, row.Fine ? Brand.Success : Brand.Warning);
         var head = U.H(8, mark, U.T(row.Output, 13, bold: true, wrap: false), U.Caption($"de {row.Source}"));
-        return U.Card(U.V(6, head, Pair("SHA-256", row.Before.Sha256, row.After.Sha256), Pair("MD5", row.Before.Md5, row.After.Md5),
+        return U.Card(U.V(6, head, row.Choices.Length > 0 ? U.T(row.Choices, 11.5) : null, Pair("SHA-256", row.Before.Sha256, row.After.Sha256), Pair("MD5", row.Before.Md5, row.After.Md5),
             U.Caption($"Metadados: {row.Metadata}", row.Fine ? null : Brand.Warning)), 14);
     }
 

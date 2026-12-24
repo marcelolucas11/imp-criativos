@@ -70,8 +70,9 @@ Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘E
 
 - Arraste até **50 vídeos** (MP4, MOV, M4V, WebM, MKV, AVI) ou uma pasta; miniaturas com duração, progresso e status.
 - **Capa no primeiro frame:** até 10 imagens, com 1 quadro, 0,5 s, 1 s ou 2 s. Cada vídeo pode sair em uma versão por capa (`video_001_capa2.mp4`).
-- **Textos na tela:** Título, Chamada e CTA, com seis fontes, cor, degradê, contorno, sombra, faixa, inclinação, altura e tempo de entrada e saída.
-- **Versões em lote:** capas × textos × trilhas, até 50 por vídeo, com o total antes de processar (`video_001_capa1_titulo2_trilha1.mp4`).
+- **Textos na tela:** Título, Chamada e CTA, com seis fontes, cor, degradê, contorno, sombra, faixa, inclinação, altura, tempo de entrada e saída e entrada animada (Deslizar ou Salto).
+- **Versões em lote:** capas × aberturas × ritmos × textos × trilhas, até 50 por vídeo, com o total antes de processar (`video_001_capa1_abertura2_titulo2.mp4`).
+- **Sorteio de combinações:** quando há combinações demais, o app escolhe algumas para cada vídeo; a mesma seed repete o lote.
 - **Vídeo no final:** vídeo ou imagem, com corte seco, dissolver ou pelo preto.
 - **Formato:** 9:16, 4:5, 1:1, 16:9 ou original; Preencher, Fundo desfocado ou Cor sólida.
 - **Acabamento com botões de intensidade:** Voz e som (menos chiado, voz mais clara, trilha mais baixa na fala), Visual de filme (cor, vinheta, textura e grão) e textura nas letras.
@@ -80,7 +81,7 @@ Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘E
 - **Antes / Depois** com a área segura da Meta (14% em cima, 35% embaixo, 6% nos lados) e **Assistir prévia** dentro do app.
 - **Presets:** todas as opções guardadas com um nome (por exemplo, um por cliente).
 - **Saída:** MP4 com H.264 e AAC, pasta `videos_data_hora` e **Baixar Tudo (.ZIP)**.
-- **Relatório do lote:** SHA-256 e MD5 antes e depois e metadados conferidos pelo `ffprobe` (também em `relatorio.csv`).
+- **Relatório do lote:** o que cada versão usou, SHA-256 e MD5 antes e depois e metadados conferidos pelo `ffprobe` (também em `relatorio.csv`).
 
 A limpeza tira os dados do arquivo; não muda o que aparece no vídeo nem as regras da Meta.
 

@@ -63,9 +63,11 @@ public static class VideoParity
         });
         Beta33(o, infos, full);
         Beta34(o, infos);
+        Beta35(o, infos);
         var texts = new List<string>
         {
             VideoLabels.FinishHint, VideoLabels.VoiceHint, VideoLabels.VoiceOffHint, VideoLabels.DuckHint, VideoLabels.FilmHint, VideoLabels.LetterHint,
+            VideoLabels.OpeningHint, VideoLabels.PaceHint, VideoLabels.EntryHint, VideoLabels.VersionsHint, VideoLabels.DrawHint, VideoLabels.SeedHint,
             VideoLabels.TextHint, VideoLabels.TextSafeHint, VideoLabels.TextTimeHint, VideoLabels.MirrorHint, VideoLabels.ZoomHint, VideoLabels.MusicHint, VideoLabels.PresetHint, VideoLabels.ReportHint,
             VideoLabels.CoverHint, VideoLabels.CoverImageHint, VideoLabels.EndHint, VideoLabels.LogoHint, VideoLabels.LogoSafeHint, VideoLabels.LimitHint,
             VideoLabels.LevelHint, VideoLabels.CleanOnHint, VideoLabels.CleanOffHint, VideoLabels.SafeAreaHint,
@@ -86,6 +88,7 @@ public static class VideoParity
         texts.AddRange(VideoLabels.All<VideoFilmTexture>().SelectMany(v => new[] { v.Label(), v.File() }));
         texts.AddRange(VideoLabels.All<VideoTextTexture>().SelectMany(v => new[] { v.Label(), v.File() }));
         texts.AddRange(VideoLabels.All<VideoTextSlot>().SelectMany(v => new[] { v.Label(), v.Hint(), v.Tag() }));
+        texts.AddRange(VideoLabels.All<VideoTextEntry>().Select(v => v.Label()));
         o["video.textos"] = string.Join("\n", texts);
         var problems = new List<string>();
         void Fails(Action a) { try { a(); problems.Add("sem erro"); } catch (VideoFailure e) { problems.Add(e.Message); } }
@@ -231,5 +234,81 @@ public static class VideoParity
             Raw(both.Voice.Level), Raw(both.Film.Level), Raw(both.Finish), Raw(apart.Finish), Raw(new VideoOptions().Finish), both.UsesVoice ? "true" : "false", Raw(kept.Voice.Level), VideoPlan.N(kept.Voice.Duck),
             VideoPlan.N(kept.Voice.Denoise), Raw(kept.Film.Tint), VideoPlan.N(kept.Film.Grain), Raw(kept.Film.Texture), Raw(kept.Title.TextureLevel), Raw(kept.Title.Texture), Raw(kept.Finish),
         });
+    }
+
+    /// <summary>1.0.0-beta.35: aberturas, ritmos, sorteio de combinações, entrada animada dos textos e colunas do relatório.</summary>
+    private static void Beta35(Dictionary<string, string> o, (string Name, VideoInfo Info)[] infos)
+    {
+        static string Lines(IEnumerable<string> a) => string.Join("\n", a);
+        static string Numbers(IEnumerable<double> a) => string.Join(" ", a.Select(VideoPlan.N));
+        o["video.sorteio.base"] = Lines(new[] { "", "  ", " 42 ", "Promoção de Natal", new string('x', 60) }.Select(s => VideoDraw.Clean(s) + "|" + VideoDraw.Hash(s) + "|" + VideoDraw.Generator(s, 2).Next()));
+        foreach (var seed in new[] { "1", "2026", "ação" })
+        {
+            o[$"video.sorteio.{seed}"] = Lines(new[] { 0, 1, 49 }.SelectMany(index => new[]
+            {
+                string.Join(",", VideoDraw.Pick(new[] { 2, 3, 1, 5 }, 7, seed, index)), string.Join(",", VideoDraw.Pick(new[] { 10, 5, 3, 5, 5, 5, 5 }, 50, seed, index)),
+                string.Join(",", VideoDraw.Pick(new[] { 51 }, 50, seed, index)), string.Join(",", VideoDraw.Pick(new[] { 2, 2 }, 9, seed, index)),
+            }));
+        }
+        var many = new VideoOptions
+        {
+            CoverEnabled = true, CoverFiles = new() { "/pasta/a.png", "/pasta/b.png", "/pasta/c.png" }, TrimStart = 0.5, MoreStarts = new() { 3.5, 0.8, 7, 12, 20, 25 }, Speed = 1, MoreSpeeds = new() { 1.05, 1.3, 1.5 },
+            Title = Layer(VideoTextSlot.Title, l => { l.Texts = new() { "=GANHE\nJÁ", "+100 giros", "Só hoje; aproveite" }; l.Entry = VideoTextEntry.Bounce; }), Call = Layer(VideoTextSlot.Call, l => l.Texts = new() { "Entre" }),
+            Sound = VideoSound.Mix, MusicFiles = new() { "/m/1.mp3", "/m/2.mp3" }, EndEnabled = true, EndFile = "/f/final.mp4", Seed = " natal ",
+        };
+        o["video.beta35.versoes"] = Lines(new[]
+        {
+            many.VersionsText, many.Missing ?? "", $"{many.Combinations} {many.Versions}", Numbers(many.Openings), Numbers(many.Paces), VideoPlan.N(many.NextStart), VideoPlan.N(many.NextSpeed), VideoNames.Tail(many, many.Version(77, 0)),
+        });
+        var drawn = many.Clone();
+        drawn.Draw = true;
+        drawn.DrawCount = 9;
+        foreach (var index in new[] { 0, 1 })
+            o[$"video.beta35.sorteadas.{index}"] = drawn.VersionsText + "\n" + Lines(drawn.VersionsFor(index).Select((v, i) => string.Join("|", VideoNames.Tail(drawn, v), drawn.VersionLabel(v),
+                drawn.Version(i + 1, index) == v ? "igual" : "diferente", string.Join("|", VideoReport.Applied(drawn, v, index)))));
+        var single = drawn.Clone();
+        single.DrawCount = 1;
+        var enough = drawn.Clone();
+        enough.CoverEnabled = false;
+        enough.MoreStarts = new();
+        enough.MoreSpeeds = new();
+        enough.DrawCount = 6;
+        var clean = drawn.Clone();
+        clean.Mode = VideoMode.Clean;
+        o["video.beta35.casos"] = Lines(new[]
+        {
+            single.VersionsText, enough.VersionsText, enough.Drawing ? "sorteia" : "todas", clean.VersionsText, string.Join("|", VideoReport.Applied(clean, clean.Version(1, 0), 0)),
+            VideoPlan.N(new VideoOptions { TrimStart = 29.5 }.NextStart), VideoPlan.N(new VideoOptions { TrimStart = 0.2, MoreStarts = new() { 29 } }.NextStart), VideoPlan.N(new VideoOptions { Speed = 1.15 }.NextSpeed),
+            VideoPlan.N(new VideoOptions().NextSpeed), string.Join(" ", new[] { 0, -0.0004, 1.15, 0.5, 2, 10, 0.125 }.Select(VideoPlan.Plain)),
+        });
+        var vertical = infos.First(i => i.Name == "vertical").Info;
+        foreach (var entry in VideoLabels.All<VideoTextEntry>())
+        foreach (var fade in new[] { false, true })
+        {
+            var x = many.Resolved(many.Version(200, 0));
+            var title = Layer(VideoTextSlot.Title, l => { l.Texts = new() { "A" }; l.Entry = entry; l.Fade = fade; });
+            var call = Layer(VideoTextSlot.Call, l => { l.Texts = new() { "B" }; l.Entry = entry; l.Fade = fade; l.Start = 1.5; l.Seconds = 2; l.Position = 37; });
+            var s = new VideoSources
+            {
+                Main = "/m.mp4", Info = vertical, Texts = new() { new() { Path = "/t1.png", Size = (901, 233), Layer = title, Slot = VideoTextSlot.Title }, new() { Path = "/t2.png", Size = (500, 80), Layer = call, Slot = VideoTextSlot.Call } },
+            };
+            o[$"video.entrada.{Raw(entry)}.{(fade ? "suave" : "seca")}"] = Lines(VideoPlan.Render(x, s, "/o.mp4")) + "\n--\n" + Lines(VideoPlan.ResultFrame(VideoMoment.Main, x, s, 2)) + "\n--\n" + VideoPlan.Describe(x, s);
+        }
+        var custom = new VideoOptions
+        {
+            Mirror = true, Sharpen = true, Zoom = 112, Brightness = 7, Contrast = -12, Gamma = 3, TrimEnd = 1.3, Limit = VideoLimit.S30, LogoEnabled = true, Rate = VideoRate.Fps30, CleanMetadata = false, LevelSound = true,
+            Voice = new() { Level = VideoLevel.Custom, Denoise = 10, Clarity = 20, Duck = 30 }, Film = new() { Level = VideoLevel.Custom, Tint = VideoTint.Cold, Texture = VideoFilmTexture.Paper, TintAmount = 1, Vignette = 2, TextureAmount = 3, Grain = 4 },
+        };
+        var preset = custom.Clone();
+        preset.Finish = VideoLevel.Light;
+        preset.Sound = VideoSound.Mute;
+        o["video.beta35.ajustes"] = Lines(new[] { VideoPlan.Adjustments(new VideoOptions()), VideoPlan.Adjustments(custom), VideoPlan.Adjustments(preset), VideoPlan.Adjustments(many) });
+        var rows = new[] { 1, 4 }.Select(n => new VideoReportRow
+        {
+            Source = "a.mov", Output = $"video_00{n}.mp4", Before = new("aa", "bb"), After = new("cc", "dd"), Applied = VideoReport.Applied(drawn, drawn.Version(n, 0), 0),
+        }).ToList();
+        o["video.beta35.relatorio"] = VideoReport.Csv(rows) + rows[1].Choices;
+        var kept = Json.Deserialize<VideoOptions>("""{"moreStarts":[2,5.5],"moreSpeeds":[1.5],"draw":true,"drawCount":3,"seed":"x","title":{"entry":"bounce"},"call":{"entry":"giro"}}""")!;
+        o["video.beta35.leitura"] = Lines(new[] { Numbers(kept.MoreStarts), Numbers(kept.MoreSpeeds), kept.Draw ? "true" : "false", $"{kept.DrawCount}", kept.Seed, Raw(kept.Title.Entry), Raw(kept.Call.Entry), kept.VersionsText });
     }
 }

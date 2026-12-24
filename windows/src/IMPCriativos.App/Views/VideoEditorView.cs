@@ -61,7 +61,7 @@ public sealed partial class VideoEditorView : Page
     /// <summary>O que muda o desenho dos controles (os sliders não entram, para não perder o arrasto).</summary>
     private static string Structure(VideoOptions o) => string.Join("|", o.Mode, o.Format, o.Fit, o.CoverEnabled, string.Join(";", o.CoverFiles), o.CoverTime,
         o.CoverUse, o.CoverImage, o.EndEnabled, o.EndFile, o.EndSeconds, o.Join, o.Limit, o.Sharpen, o.LogoEnabled, o.LogoFile, o.LogoPlace, o.LogoSafe,
-        o.Sound, string.Join(";", o.MusicFiles), o.LevelSound, o.Mirror, o.TextSafe, TextStructure(o), FinishStructure(o), string.Join(";", B.Presets.Select(p => p.Name)), o.CleanMetadata, o.Quality, o.Rate, o.Naming, B.OutputFolder);
+        o.Sound, string.Join(";", o.MusicFiles), o.LevelSound, o.Mirror, o.TextSafe, TextStructure(o), FinishStructure(o), VersionStructure(o), string.Join(";", B.Presets.Select(p => p.Name)), o.CleanMetadata, o.Quality, o.Rate, o.Naming, B.OutputFolder);
 
     private void Edit(Action<VideoOptions> change, bool rebuild = true)
     {
@@ -213,7 +213,7 @@ public sealed partial class VideoEditorView : Page
 
     private static string Fmt(string format, double v) => string.Format(CultureInfo.InvariantCulture, format, v).Replace(".", ",");
 
-    private UIElement SliderRow(string title, double value, (double Lo, double Hi) range, double step, string format, Action<VideoOptions, double> set)
+    private UIElement SliderRow(string title, double value, (double Lo, double Hi) range, double step, string format, Action<VideoOptions, double> set, double valueWidth = 92)
     {
         var label = U.Caption(Fmt(format, value));
         var s = U.Slider(range.Lo, range.Hi, value, v =>
@@ -222,7 +222,7 @@ public sealed partial class VideoEditorView : Page
             label.Text = Fmt(format, v);
             Edit(o => set(o, v), rebuild: false);
         }, step);
-        return Kit.SliderRow(title, s, label);
+        return Kit.SliderRow(title, s, label, valueWidth);
     }
 
     private CheckBox Toggle(string text, bool value, Action<VideoOptions, bool> set, string? hint = null, Brush? hintColor = null)
@@ -246,12 +246,7 @@ public sealed partial class VideoEditorView : Page
             U.Add(s, CoverSection(o), 14);
             U.Add(s, TextSection(o), 14);
             U.Add(s, EndSection(o), 14);
-            U.Add(s, U.Section("Corte e ritmo",
-                SliderRow("Tirar do início", o.TrimStart, VideoOptions.TrimRange, 0.1, "{0:0.0} s", (x, v) => x.TrimStart = v),
-                SliderRow("Tirar do fim", o.TrimEnd, VideoOptions.TrimRange, 0.1, "{0:0.0} s", (x, v) => x.TrimEnd = v),
-                SliderRow("Velocidade", o.Speed, VideoOptions.SpeedRange, 0.05, "{0:0.00}×", (x, v) => x.Speed = v),
-                Kit.Stacked("Duração máxima", U.Segmented(VideoLabels.All<VideoLimit>(), o.Limit, l => l.Label(), v => Edit(x => x.Limit = v))),
-                U.Caption(VideoLabels.LimitHint)), 14);
+            U.Add(s, CutSection(o), 14);
             U.Add(s, U.Section("Imagem",
                 SliderRow("Brilho", o.Brightness, VideoOptions.AdjustRange, 1, "{0:+0;−0;0}%", (x, v) => x.Brightness = v),
                 SliderRow("Contraste", o.Contrast, VideoOptions.AdjustRange, 1, "{0:+0;−0;0}%", (x, v) => x.Contrast = v),
@@ -265,6 +260,7 @@ public sealed partial class VideoEditorView : Page
             U.Add(s, LogoSection(o), 14);
             U.Add(s, SoundSection(o), 14);
             U.Add(s, VoiceSection(o), 14);
+            U.Add(s, VersionsSection(o), 14);
         }
         U.Add(s, OutputSection(o), 14);
         s.IsEnabled = !B.Running;
@@ -511,20 +507,21 @@ public sealed partial class VideoEditorView : Page
             showTime = B.PreviewMoment == VideoMoment.Main && item.Info is { HasVideo: true };
             if (item.Info is VideoInfo i)
             {
-                var end = o.Mode == VideoMode.Clean ? i.Duration : Math.Max(0.1, (i.Duration - o.TrimStart - o.TrimEnd) / o.Speed);
+                var r = o.Resolved(B.ShownVersion(o));
+                var end = o.Mode == VideoMode.Clean ? i.Duration : Math.Max(0.1, (i.Duration - r.TrimStart - r.TrimEnd) / r.Speed);
                 _settingTime = true;
                 _time.Maximum = Math.Max(0.1, end);
                 _time.Value = Math.Min(B.PreviewTime, _time.Maximum);
                 _timeLabel.Text = VideoPlan.Clock(_time.Value);
                 _settingTime = false;
             }
-            if (o.Versions > 1 && o.Versions <= VideoOptions.MaxVersions)
+            if (o.VersionsText.Length > 0 && o.Versions <= VideoOptions.MaxVersions)
             {
                 var shown = Math.Clamp(B.PreviewVersion, 1, o.Versions);
                 U.Add(bottom, U.H(8,
                     U.Btn("−", () => B.PreviewVersion = Math.Max(1, shown - 1), enabled: shown > 1, tooltip: "Versão anterior"),
                     U.Btn("+", () => B.PreviewVersion = Math.Min(o.Versions, shown + 1), enabled: shown < o.Versions, tooltip: "Próxima versão")), 8);
-                U.Add(bottom, U.Caption($"Versão {shown} de {o.Versions}: {o.VersionLabel(o.VersionList[shown - 1])}"), 4);
+                U.Add(bottom, U.Caption($"Versão {shown} de {o.Versions}: {o.VersionLabel(B.ShownVersion(o))}"), 4);
             }
             if (safe)
             {
@@ -602,7 +599,7 @@ public sealed partial class VideoEditorView : Page
         U.Add(left, U.T(StatusTitle(), 15, bold: true), 0);
         if (B.Running) U.Add(left, U.Caption("Dá para trocar de aba enquanto roda."), 3);
         else if (B.Items.Count > 0 && B.Blocker is string why) U.Add(left, U.Caption(why, Brand.Warning), 3);
-        else if (B.Items.Count > 0 && B.WrittenOutputs == 0 && B.Options is { Versions: > 1 } o) U.Add(left, U.Caption($"Cada vídeo sai em {o.VersionsText}. Total: {B.Items.Count * o.Versions} arquivos."), 3);
+        else if (B.Items.Count > 0 && B.WrittenOutputs == 0 && B.Options is { VersionsText.Length: > 0 } o) U.Add(left, U.Caption($"Cada vídeo sai em {o.VersionsText}. Total: {B.Items.Count * o.Versions} arquivos."), 3);
         if (B.FailedCount > 0) U.Add(left, U.Caption($"{B.FailedCount} com erro — passe o mouse na miniatura para ver o motivo", Brand.Red), 3);
         if (B.LastRunFolder is string lf && !B.Running && B.WrittenOutputs > 0)
         {

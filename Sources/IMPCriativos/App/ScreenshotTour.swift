@@ -130,6 +130,13 @@ enum ScreenshotTour {
             o.finish = .moderate
             o.film.level = .custom
             o.film.grain = 30
+            // 1.0.0-beta.35: 2 capas × 2 aberturas × 2 títulos = 8 combinações, 4 sorteadas para cada vídeo
+            o.moreStarts = [1]
+            o.draw = true
+            o.drawCount = 4
+            o.seed = "2026"
+            o.title.entry = .bounce
+            o.cta.entry = .slide
             batch.options = o
             batch.savePreset("Cliente de exemplo")
             if batch.presets.count != 1 { fail("preset não foi salvo") }
@@ -176,7 +183,10 @@ enum ScreenshotTour {
         if made.filter({ $0.pathExtension == "jpg" }).count != 4 { fail("faltaram as capas em JPG") }
         if !made.contains(where: { $0.lastPathComponent == VideoReport.fileName }) { fail("faltou a planilha do relatório") }
         // um quadro do resultado, para conferir o desenho dos textos
-        if let first = made.first(where: { $0.lastPathComponent == "video_001_capa1_titulo1.mp4" }) {
+        if !batch.report.allSatisfy({ $0.applied.count == VideoReport.columns.count && $0.applied[0].hasPrefix("2026") }) { fail("relatório sem a seed ou as opções de cada versão") }
+        let names = made.map(\.lastPathComponent).filter { $0.hasSuffix(".mp4") }.sorted()
+        if !names.allSatisfy({ $0.contains("_abertura") && $0.contains("_titulo") }) { fail("nomes sem a abertura: \(names)") }
+        if let first = made.first(where: { $0.lastPathComponent == names.first }) {
             _ = try? await VideoTools.run("ffmpeg", ["-v", "error", "-y", "-ss", "2", "-i", first.path, "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1",
                                                      folder.appendingPathComponent("19-quadro-do-video.png").path])
         }

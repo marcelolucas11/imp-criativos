@@ -217,7 +217,82 @@ do {
                                           kept34.voice.level.rawValue, VideoPlan.n(kept34.voice.duck), VideoPlan.n(kept34.voice.denoise), kept34.film.tint.rawValue, VideoPlan.n(kept34.film.grain),
                                           kept34.film.texture.rawValue, kept34.title.textureLevel.rawValue, kept34.title.texture.rawValue, kept34.finish.rawValue]))
 
-    var texts = [VideoLabels.finishHint, VideoLabels.voiceHint, VideoLabels.voiceOffHint, VideoLabels.duckHint, VideoLabels.filmHint, VideoLabels.letterHint, VideoLabels.textHint, VideoLabels.textSafeHint, VideoLabels.textTimeHint, VideoLabels.mirrorHint, VideoLabels.zoomHint, VideoLabels.musicHint, VideoLabels.presetHint,
+    // 1.0.0-beta.35: aberturas, ritmos, sorteio de combinações, entrada animada dos textos e colunas do relatório
+    func numbers(_ a: [Double]) -> String { a.map(VideoPlan.n).joined(separator: " ") }
+    func commas(_ a: [Int]) -> String { a.map { "\($0)" }.joined(separator: ",") }
+    put("video.sorteio.base", lines(["", "  ", " 42 ", "Promoção de Natal", String(repeating: "x", count: 60)].map { (s: String) -> String in
+        var g = VideoDraw.generator(s, index: 2)
+        return VideoDraw.clean(s) + "|\(VideoDraw.hash(s))|\(g.next())"
+    }))
+    for seed in ["1", "2026", "ação"] {
+        put("video.sorteio.\(seed)", lines([0, 1, 49].flatMap { (index: Int) -> [String] in
+            [commas(VideoDraw.pick([2, 3, 1, 5], count: 7, seed: seed, index: index)), commas(VideoDraw.pick([10, 5, 3, 5, 5, 5, 5], count: 50, seed: seed, index: index)),
+             commas(VideoDraw.pick([51], count: 50, seed: seed, index: index)), commas(VideoDraw.pick([2, 2], count: 9, seed: seed, index: index))]
+        }))
+    }
+    var many35 = VideoOptions()
+    many35.coverEnabled = true; many35.coverFiles = ["/pasta/a.png", "/pasta/b.png", "/pasta/c.png"]
+    many35.trimStart = 0.5; many35.moreStarts = [3.5, 0.8, 7, 12, 20, 25]; many35.speed = 1; many35.moreSpeeds = [1.05, 1.3, 1.5]
+    many35.title = layer(.title) { $0.texts = ["=GANHE\nJÁ", "+100 giros", "Só hoje; aproveite"]; $0.entry = .bounce }
+    many35.call = layer(.call) { $0.texts = ["Entre"] }
+    many35.sound = .mix; many35.musicFiles = ["/m/1.mp3", "/m/2.mp3"]; many35.endEnabled = true; many35.endFile = "/f/final.mp4"; many35.seed = " natal "
+    put("video.beta35.versoes", lines([many35.versionsText, many35.missing ?? "", "\(many35.combinations) \(many35.versions)", numbers(many35.openings), numbers(many35.paces),
+                                       VideoPlan.n(many35.nextStart), VideoPlan.n(many35.nextSpeed), VideoNames.tail(many35, many35.version(77, index: 0))]))
+    var drawn = many35
+    drawn.draw = true; drawn.drawCount = 9
+    for index in [0, 1] {
+        var made: [String] = []
+        for (i, v) in drawn.versionsFor(index).enumerated() {
+            let same = drawn.version(i + 1, index: index) == v ? "igual" : "diferente"
+            made.append([VideoNames.tail(drawn, v), drawn.versionLabel(v), same, VideoReport.applied(drawn, v, index: index).joined(separator: "|")].joined(separator: "|"))
+        }
+        put("video.beta35.sorteadas.\(index)", drawn.versionsText + "\n" + lines(made))
+    }
+    var single = drawn
+    single.drawCount = 1
+    var enough = drawn
+    enough.coverEnabled = false; enough.moreStarts = []; enough.moreSpeeds = []; enough.drawCount = 6
+    var clean35 = drawn
+    clean35.mode = .clean
+    var cases35: [String] = [single.versionsText, enough.versionsText, enough.drawing ? "sorteia" : "todas", clean35.versionsText]
+    cases35.append(VideoReport.applied(clean35, clean35.version(1, index: 0), index: 0).joined(separator: "|"))
+    cases35.append(VideoPlan.n(named { $0.trimStart = 29.5 }.nextStart))
+    cases35.append(VideoPlan.n(named { $0.trimStart = 0.2; $0.moreStarts = [29] }.nextStart))
+    cases35.append(VideoPlan.n(named { $0.speed = 1.15 }.nextSpeed))
+    cases35.append(VideoPlan.n(VideoOptions().nextSpeed))
+    cases35.append([0, -0.0004, 1.15, 0.5, 2, 10, 0.125].map(VideoPlan.plain).joined(separator: " "))
+    put("video.beta35.casos", lines(cases35))
+    for entry in VideoTextEntry.allCases {
+        for fade in [false, true] {
+            let x = many35.resolved(many35.version(200, index: 0))
+            let first = layer(.title) { $0.texts = ["A"]; $0.entry = entry; $0.fade = fade }
+            let second = layer(.call) { $0.texts = ["B"]; $0.entry = entry; $0.fade = fade; $0.start = 1.5; $0.seconds = 2; $0.position = 37 }
+            var s = VideoSources()
+            s.main = "/m.mp4"; s.info = vertical
+            s.texts = [VideoTextPicture(path: "/t1.png", size: .init(w: 901, h: 233), layer: first, slot: .title), VideoTextPicture(path: "/t2.png", size: .init(w: 500, h: 80), layer: second, slot: .call)]
+            put("video.entrada.\(entry.rawValue).\(fade ? "suave" : "seca")", lines(try VideoPlan.render(x, s, to: "/o.mp4")) + "\n--\n"
+                + lines(VideoPlan.resultFrame(.main, x, s, time: 2)) + "\n--\n" + (try VideoPlan.describe(x, s)))
+        }
+    }
+    var custom = VideoOptions()
+    custom.mirror = true; custom.sharpen = true; custom.zoom = 112; custom.brightness = 7; custom.contrast = -12; custom.gamma = 3; custom.trimEnd = 1.3; custom.limit = .s30
+    custom.logoEnabled = true; custom.rate = .fps30; custom.cleanMetadata = false; custom.levelSound = true
+    custom.voice.level = .custom; custom.voice.denoise = 10; custom.voice.clarity = 20; custom.voice.duck = 30
+    custom.film.level = .custom; custom.film.tint = .cold; custom.film.texture = .paper; custom.film.tintAmount = 1; custom.film.vignette = 2; custom.film.textureAmount = 3; custom.film.grain = 4
+    var preset35 = custom
+    preset35.finish = .light; preset35.sound = .mute
+    put("video.beta35.ajustes", lines([VideoOptions(), custom, preset35, many35].map(VideoPlan.adjustments)))
+    let rows35 = [1, 4].map { (n: Int) -> VideoReportRow in
+        var row = VideoReportRow()
+        row.source = "a.mov"; row.output = "video_00\(n).mp4"; row.before = VideoHashes(sha256: "aa", md5: "bb"); row.after = VideoHashes(sha256: "cc", md5: "dd")
+        row.applied = VideoReport.applied(drawn, drawn.version(n, index: 0), index: 0)
+        return row
+    }
+    put("video.beta35.relatorio", VideoReport.csv(rows35) + rows35[1].choices)
+    let kept35 = try JSONDecoder().decode(VideoOptions.self, from: Data(#"{"moreStarts":[2,5.5],"moreSpeeds":[1.5],"draw":true,"drawCount":3,"seed":"x","title":{"entry":"bounce"},"call":{"entry":"giro"}}"#.utf8))
+    put("video.beta35.leitura", lines([numbers(kept35.moreStarts), numbers(kept35.moreSpeeds), "\(kept35.draw)", "\(kept35.drawCount)", kept35.seed, kept35.title.entry.rawValue, kept35.call.entry.rawValue, kept35.versionsText]))
+
+    var texts = [VideoLabels.finishHint, VideoLabels.voiceHint, VideoLabels.voiceOffHint, VideoLabels.duckHint, VideoLabels.filmHint, VideoLabels.letterHint, VideoLabels.openingHint, VideoLabels.paceHint, VideoLabels.entryHint, VideoLabels.versionsHint, VideoLabels.drawHint, VideoLabels.seedHint, VideoLabels.textHint, VideoLabels.textSafeHint, VideoLabels.textTimeHint, VideoLabels.mirrorHint, VideoLabels.zoomHint, VideoLabels.musicHint, VideoLabels.presetHint,
                  VideoLabels.reportHint, VideoLabels.coverHint, VideoLabels.coverImageHint, VideoLabels.endHint, VideoLabels.logoHint, VideoLabels.logoSafeHint, VideoLabels.limitHint,
                  VideoLabels.levelHint, VideoLabels.cleanOnHint, VideoLabels.cleanOffHint, VideoLabels.safeAreaHint]
     texts += VideoMode.allCases.flatMap { [$0.label, $0.hint] }
@@ -235,6 +310,7 @@ do {
     texts += VideoFont.allCases.flatMap { [$0.label, $0.file, VideoPlan.n($0.cap), VideoPlan.n($0.pitch)] }
     texts += VideoFilmTexture.allCases.flatMap { [$0.label, $0.file] } + VideoTextTexture.allCases.flatMap { [$0.label, $0.file] }
     texts += VideoTextSlot.allCases.flatMap { [$0.label, $0.hint, $0.tag] }
+    texts += VideoTextEntry.allCases.map(\.label)
     put("video.textos", lines(texts))
     func failure(_ change: (inout VideoOptions, inout VideoSources) -> Void) -> String {
         var x = VideoOptions()
