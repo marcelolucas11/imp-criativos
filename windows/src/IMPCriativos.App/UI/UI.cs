@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using IMPCriativos.Core.Imaging;
+using IMPCriativos.Core.Story;
 using SkiaSharp;
 
 namespace IMPCriativos.App.UI;
@@ -381,7 +382,10 @@ public static class U
         catch { return null; }
     }
 
-    /// <summary>Pixels RGBX (1080×1920) do Camuflador → imagem da tela.</summary>
+    /// <summary>Imagem pronta do Camuflador (no tamanho da saída) → imagem da tela.</summary>
+    public static BitmapSource FromStory(StoryImage image) => FromRgbx(image.Rgbx, image.Width, image.Height);
+
+    /// <summary>Pixels RGBX → imagem da tela.</summary>
     public static BitmapSource FromRgbx(byte[] rgbx, int width, int height)
     {
         var bgra = new byte[rgbx.Length];

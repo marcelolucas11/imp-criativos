@@ -1,9 +1,9 @@
 import SwiftUI
 import AppKit
 
-/// 1.0.0-beta.23: modal de inspeção Antes / Depois do Otimizador em Lote (Stories 9:16).
+/// 1.0.0-beta.23: modal de inspeção Antes / Depois do Camuflador (até a beta.30, Otimizador em Lote).
 ///
-/// Mostra a imagem selecionada com as configurações atuais, em 1080×1920 (os mesmos pixels do arquivo final), para dar zoom
+/// Mostra a imagem selecionada com as configurações atuais, no tamanho de saída (os mesmos pixels do arquivo final), para dar zoom
 /// direto nas letras e conferir o serrilhado, as linhas e o deslocamento RGB antes de processar o lote.
 /// Dois modos (cortina arrastável e lado a lado), zoom Ajustar / 100% / 200% / 400% com pan, e "Re-randomizar".
 
@@ -27,7 +27,7 @@ enum StoryInspectZoom: Int, CaseIterable, Identifiable {
 
 /// O que aparece do lado "Antes".
 enum StoryInspectBefore: String, CaseIterable, Identifiable {
-    /// A imagem original só enquadrada em 9:16, sem nenhuma variação.
+    /// A imagem original só no formato e no enquadramento escolhidos, sem nenhuma variação.
     case original
     /// Tudo igual ao arquivo final, menos as texturas (mesma geometria: dá para comparar pixel a pixel).
     case plain
@@ -161,7 +161,15 @@ struct StoryInspectorCanvas: NSViewRepresentable {
 
 final class StoryInspectorNSView: NSView {
     var before: CGImage? { didSet { needsDisplay = true } }
-    var after: CGImage? { didSet { needsDisplay = true } }
+    var after: CGImage? {
+        didSet {
+            needsDisplay = true
+            // beta.37: o tamanho muda com o formato e, no Original, com a imagem: volta para o meio dela
+            if let after, after.width != oldValue?.width || after.height != oldValue?.height {
+                center = CGPoint(x: CGFloat(after.width) / 2, y: CGFloat(after.height) / 2)
+            }
+        }
+    }
     var beforeLabel = "ANTES" { didSet { needsDisplay = true } }
     var mode: StoryInspectMode = .curtain {
         didSet {

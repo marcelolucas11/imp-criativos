@@ -399,6 +399,54 @@ public class StoryOptimizerParamsTests
         Assert.Equal("story", StoryNames.CleanPrefix("   "));
     }
 
+    // MARK: - Formato de saída (beta.37)
+
+    [Fact]
+    public void OutputSizes()
+    {
+        Assert.Equal(new[] { "9:16", "4:5", "1:1", "Original" }, StoryLabels.Sizes.Select(s => s.Label()));
+        foreach (var (w, h) in new[] { (1080, 1350), (1920, 1080), (333, 517) })
+        {
+            Assert.Equal((1080, 1920), StorySize.Story.Pixels(w, h));
+            Assert.Equal((1080, 1350), StorySize.Feed.Pixels(w, h));
+            Assert.Equal((1080, 1080), StorySize.Square.Pixels(w, h));
+            Assert.Equal((w, h), StorySize.Original.Pixels(w, h));
+        }
+        Assert.Equal(new[] { "", "_4x5", "_1x1", "_original" }, StoryLabels.Sizes.Select(s => s.FolderSuffix()));
+    }
+
+    [Fact]
+    public void OutputSizeIsSavedAndOldSettingsStayInStories()
+    {
+        Assert.Equal(StorySize.Story, new StoryOptions().Size);
+        foreach (var json in new[] { """{"fit":"cover"}""", """{"size":"formato-que-nao-existe"}""", """{"size":7}""" })
+            Assert.Equal(StorySize.Story, Json.Deserialize<StoryOptions>(json)!.Size);
+        foreach (var (size, raw) in new[] { (StorySize.Story, "story"), (StorySize.Feed, "feed"), (StorySize.Square, "square"), (StorySize.Original, "original") })
+        {
+            var o = new StoryOptions { Size = size };
+            Assert.Contains($"\"size\":\"{raw}\"", o.Key);
+            Assert.Equal(size, o.Clone().Size);
+        }
+        Assert.NotEqual(new StoryOptions { Size = StorySize.Feed }, new StoryOptions());
+    }
+
+    /// <summary>Trocar o formato não muda o sorteio: a mesma semente dá os mesmos ajustes em 9:16, 4:5, 1:1 e Original.</summary>
+    [Fact]
+    public void OutputSizeDoesNotChangeTheDraw()
+    {
+        var o = new StoryOptions { Intensity = StoryIntensity.Aggressive, Zoom = true };
+        o.SetLinesEnabled(true);
+        var expected = StoryParams.Sample(o, 99);
+        foreach (var size in StoryLabels.Sizes)
+        {
+            o.Size = size;
+            var p = StoryParams.Sample(o, 99);
+            Assert.Equal(expected.Summary, p.Summary);
+            Assert.Equal(expected.Code, p.Code);
+            Assert.Equal(expected.LineSeed, p.LineSeed);
+        }
+    }
+
     [Fact]
     public void DecodingOldOrPartialSettingsKeepsDefaults()
     {

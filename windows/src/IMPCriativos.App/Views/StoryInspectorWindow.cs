@@ -15,8 +15,8 @@ public enum StoryInspectMode { Curtain, SideBySide }
 public enum StoryInspectBefore { Original, Plain }
 
 /// <summary>
-/// 1.0.0-beta.23: janela de inspeção Antes / Depois do Otimizador em Lote (Stories 9:16).
-/// Mostra a imagem selecionada em 1080×1920 (os mesmos pixels do arquivo final), com cortina ou lado a lado,
+/// 1.0.0-beta.23: janela de inspeção Antes / Depois do Camuflador (até a beta.30, Otimizador em Lote).
+/// Mostra a imagem selecionada no tamanho de saída (os mesmos pixels do arquivo final), com cortina ou lado a lado,
 /// zoom Ajustar / 100% / 200% / 400% com arrastar, e "Re-randomizar".
 /// </summary>
 public sealed class StoryInspectorWindow : Window
@@ -27,7 +27,7 @@ public sealed class StoryInspectorWindow : Window
     private readonly ContentControl _footer = new();
     private readonly ProgressBar _loading = new() { IsIndeterminate = true, Width = 120, Height = 5, Foreground = Brand.Red };
     private StoryInspectBefore _before = StoryInspectBefore.Original;
-    private byte[]? _lastBefore, _lastAfter;
+    private StoryImage? _lastBefore, _lastAfter;
 
     public static StoryInspectorWindow? Current { get; private set; }
 
@@ -93,16 +93,16 @@ public sealed class StoryInspectorWindow : Window
             U.Btn("Fechar", Close),
         }, 14);
 
-        var beforeBytes = _before == StoryInspectBefore.Original ? B.InspectOriginal : B.InspectPlain;
-        if (!ReferenceEquals(beforeBytes, _lastBefore))
+        var before = _before == StoryInspectBefore.Original ? B.InspectOriginal : B.InspectPlain;
+        if (!ReferenceEquals(before, _lastBefore))
         {
-            _lastBefore = beforeBytes;
-            _canvas.Before = beforeBytes != null ? U.FromRgbx(beforeBytes, StoryOptimizer.Width, StoryOptimizer.Height) : null;
+            _lastBefore = before;
+            _canvas.Before = before != null ? U.FromStory(before) : null;
         }
         if (!ReferenceEquals(B.PreviewAfter, _lastAfter))
         {
             _lastAfter = B.PreviewAfter;
-            _canvas.After = _lastAfter != null ? U.FromRgbx(_lastAfter, StoryOptimizer.Width, StoryOptimizer.Height) : null;
+            _canvas.After = _lastAfter != null ? U.FromStory(_lastAfter) : null;
         }
         _canvas.BeforeLabel = _before == StoryInspectBefore.Original ? "ANTES · ORIGINAL" : "ANTES · SEM TEXTURAS";
         _canvas.InvalidateVisual();
@@ -139,7 +139,18 @@ public sealed class StoryInspectorWindow : Window
 public sealed class InspectorCanvas : FrameworkElement
 {
     public BitmapSource? Before { get; set; }
-    public BitmapSource? After { get; set; }
+    private BitmapSource? _after;
+    public BitmapSource? After
+    {
+        get => _after;
+        set
+        {
+            // beta.37: o tamanho muda com o formato e, no Original, com a imagem: volta para o meio dela
+            if (value != null && (value.PixelWidth != _after?.PixelWidth || value.PixelHeight != _after?.PixelHeight))
+                _center = new Point(value.PixelWidth / 2.0, value.PixelHeight / 2.0);
+            _after = value;
+        }
+    }
     public string BeforeLabel { get; set; } = "ANTES";
 
     private StoryInspectMode _mode = StoryInspectMode.Curtain;

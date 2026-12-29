@@ -6,11 +6,11 @@ import ImageIO
 import UniformTypeIdentifiers
 import CTurboJPEG
 
-/// 1.0.0-beta.21: motor do Otimizador em Lote (Stories 9:16). 100% local: Core Image (placa de vídeo do Mac)
+/// 1.0.0-beta.21: motor do Camuflador (até a beta.30, Otimizador em Lote; até a beta.36, só Stories 9:16). 100% local: Core Image (placa de vídeo do Mac)
 /// para enquadrar e ajustar, e libjpeg-turbo para gravar o JPEG. Nenhuma chamada de rede, nenhuma IA.
 ///
 /// Ordem por imagem:
-///   leitura (orientação EXIF aplicada, maior lado até 4096 px) → espelho (opcional) → enquadramento 9:16
+///   leitura (orientação EXIF aplicada, maior lado até 4096 px) → espelho (opcional) → formato e enquadramento
 ///   → micro-recorte/rotação → micro-perspectiva → brilho/contraste/saturação → temperatura → nitidez ou suavização
 ///   → deslocamento de canal → granulação → riscos diagonais → vinheta → aberração cromática RGB → bloom/ofuscação
 ///   → micro-ruído → pixels novos em sRGB → serrilhado das bordas → linhas diagonais (na CPU, pixel exato)
@@ -25,13 +25,13 @@ import CTurboJPEG
 /// Os metadados somem porque a imagem é redesenhada do zero num buffer novo: EXIF, IPTC, XMP, GPS, comentários
 /// e perfis de cor antigos não passam para o arquivo. Só entra um perfil sRGB limpo, para as cores não mudarem.
 enum StoryOptimizer {
+    /// Tamanho do 9:16, o formato de fábrica. O tamanho de cada saída vem de `outputSize` (beta.37).
     static let width = 1080
     static let height = 1920
     /// Limite de leitura: fotos enormes são lidas já reduzidas (economiza memória com 4 imagens ao mesmo tempo).
     static let maxSourcePixel = 4096
 
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-    static var canvas: CGRect { CGRect(x: 0, y: 0, width: width, height: height) }
 
     /// Contexto único (seguro para várias threads). Trabalha em sRGB "com gama", para que o ruído de
     /// ±N níveis e os ±% de brilho/contraste correspondam aos 0–255 do arquivo final.
@@ -61,9 +61,14 @@ enum StoryOptimizer {
         ImageTools.loadCGImage(url, maxPixel: maxSourcePixel)
     }
 
-    /// Cor de fundo do modo "Cor sólida" (e da transparência de PNGs).
+    /// 1.0.0-beta.37: largura e altura da saída de uma imagem, conforme o formato escolhido.
+    static func outputSize(for source: CGImage, options: StoryOptions) -> (width: Int, height: Int) {
+        options.size.pixels(sourceWidth: source.width, sourceHeight: source.height)
+    }
+
+    /// Cor de fundo do modo "Cor sólida" (e da transparência de PNGs). No Original não há fundo: a transparência fica branca.
     static func backgroundColor(for source: CGImage, options: StoryOptions) -> RGBColor {
-        guard options.fit == .solid else { return RGBColor(r: 1, g: 1, b: 1) }
+        guard options.fit == .solid, options.size != .original else { return RGBColor(r: 1, g: 1, b: 1) }
         switch options.solidColor {
         case .black: return .black
         case .custom: return options.customColor
@@ -86,10 +91,11 @@ enum StoryOptimizer {
 
     // MARK: - Composição
 
-    /// Monta a imagem final 1080×1920 (ainda sem gravar). Usada no lote e no preview.
+    /// Monta a imagem final, já no tamanho de `outputSize` (ainda sem gravar). Usada no lote e no preview.
     static func compose(_ source: CGImage, options: StoryOptions, params: StoryParams, background: RGBColor) -> CIImage {
-        let W = CGFloat(width), H = CGFloat(height)
-        let frame = canvas
+        let size = outputSize(for: source, options: options)
+        let W = CGFloat(size.width), H = CGFloat(size.height)
+        let frame = CGRect(x: 0, y: 0, width: W, height: H)
         let bg = ciColor(background)
 
         var img = CIImage(cgImage: source)
@@ -101,16 +107,18 @@ enum StoryOptimizer {
         // transparência fica sobre o fundo escolhido (cor sólida) ou branco
         img = img.composited(over: CIImage(color: bg).cropped(to: img.extent))
 
-        // 1) Enquadramento 9:16
+        // 1) Formato e enquadramento. No Original o quadro é a própria imagem: nada a cortar nem a preencher.
         let sw = max(img.extent.width, 1), sh = max(img.extent.height, 1)
         let coverScale = max(W / sw, H / sh)
         let fitScale = min(W / sw, H / sh)
         var out: CIImage
         switch options.fit {
+        case _ where options.size == .original:
+            out = img.cropped(to: frame)
         case .cover:
-            out = centered(lanczos(img, coverScale), in: frame).cropped(to: frame)
+            out = framed(img, coverScale, in: frame).cropped(to: frame)
         case .blurFit:
-            let fg = centered(lanczos(img, fitScale), in: frame)
+            let fg = framed(img, fitScale, in: frame)
             // cópia ampliada (um pouco além do necessário, para esconder as bordas do desfoque), desfocada e levemente escurecida
             let back = centered(lanczos(img, coverScale * 1.08), in: frame)
                 .clampedToExtent()
@@ -119,11 +127,11 @@ enum StoryOptimizer {
                 .cropped(to: frame)
             out = fg.composited(over: back).cropped(to: frame)
         case .solid:
-            let fg = centered(lanczos(img, fitScale), in: frame)
+            let fg = framed(img, fitScale, in: frame)
             out = fg.composited(over: CIImage(color: bg).cropped(to: frame)).cropped(to: frame)
         }
 
-        // 2) Micro-recorte e micro-rotação, voltando a exatos 1080×1920 (Lanczos)
+        // 2) Micro-recorte e micro-rotação, voltando ao tamanho exato da saída (Lanczos)
         if params.cropFraction > 0 || params.rotationDegrees != 0 {
             let zoomCrop = 1 / (1 - 2 * min(params.cropFraction, 0.1))
             let zoomRot = StoryParams.rotationZoom(width: Double(W), height: Double(H), degrees: params.rotationDegrees)
@@ -227,7 +235,7 @@ enum StoryOptimizer {
 
         // 6b) Riscos diagonais pixel a pixel (beta.22): uma linha escurece, a seguinte clareia, a outra mantém o tom.
         //     Camada 0,5 ± k/2 em linear light → base ± k. A média do padrão é zero: o tom geral não muda.
-        if params.diagonalAmplitude > 0, let layer = diagonalLayer(params) {
+        if params.diagonalAmplitude > 0, let layer = diagonalLayer(params, in: frame) {
             out = layer.applyingFilter("CILinearLightBlendMode", parameters: [kCIInputBackgroundImageKey: out]).cropped(to: frame)
         }
 
@@ -304,7 +312,7 @@ enum StoryOptimizer {
     }
 
     /// Ladrilho p×p do padrão diagonal (valores em ponto flutuante, sem gestão de cor), repetido no quadro todo.
-    static func diagonalLayer(_ params: StoryParams) -> CIImage? {
+    static func diagonalLayer(_ params: StoryParams, in frame: CGRect) -> CIImage? {
         let p = params.diagonalPeriod == 4 ? 4 : 3
         let k = Float(params.diagonalAmplitude / 255)
         var values = [Float](repeating: 0, count: p * p * 4)
@@ -325,7 +333,7 @@ enum StoryOptimizer {
         let f = CIFilter.affineTile()
         f.inputImage = tile.samplingNearest()
         f.transform = .identity
-        return f.outputImage?.samplingNearest().cropped(to: canvas)
+        return f.outputImage?.samplingNearest().cropped(to: frame)
     }
 
     // MARK: - Saída
@@ -334,10 +342,14 @@ enum StoryOptimizer {
         let pixels: [UInt8]
         let pitch: Int
         let image: CGImage
+        var width: Int { image.width }
+        var height: Int { image.height }
     }
 
     /// Desenha num buffer novo RGBX 8 bits sRGB (de cima para baixo). Nada do arquivo original passa daqui.
-    static func rasterize(_ image: CIImage) throws -> Raster {
+    /// Sem o tamanho, desenha em 1080×1920.
+    static func rasterize(_ image: CIImage, width: Int = StoryOptimizer.width, height: Int = StoryOptimizer.height) throws -> Raster {
+        let canvas = CGRect(x: 0, y: 0, width: width, height: height)
         guard let cg = context.createCGImage(image, from: canvas, format: .RGBA8, colorSpace: srgb) else { throw Failure.render }
         let pitch = width * 4
         var buf = [UInt8](repeating: 0, count: pitch * height)
@@ -353,7 +365,7 @@ enum StoryOptimizer {
     }
 
     /// Monta de novo o `Raster` a partir de pixels já alterados (usado depois do serrilhado e das linhas).
-    static func rebuild(_ pixels: [UInt8]) throws -> Raster {
+    static func rebuild(_ pixels: [UInt8], width: Int, height: Int) throws -> Raster {
         var buf = pixels
         let pitch = width * 4
         guard buf.count >= pitch * height else { throw Failure.render }
@@ -371,6 +383,7 @@ enum StoryOptimizer {
     /// Sem nada disso ligado, devolve o mesmo `Raster` sem copiar nada.
     static func applyTexture(_ raster: Raster, params: StoryParams) throws -> Raster {
         guard params.needsPixelPass else { return raster }
+        let width = raster.width, height = raster.height
         var px = raster.pixels
         if params.jitterLevel > 0 {
             StoryTextureEffects.applyEdgeJitter(&px, width: width, height: height, level: params.jitterLevel, seed: params.jitterSeed)
@@ -381,7 +394,7 @@ enum StoryOptimizer {
         if params.hashSeed != 0 {
             StoryTextureEffects.applyHashNudge(&px, width: width, height: height, seed: params.hashSeed)
         }
-        return try rebuild(px)
+        return try rebuild(px, width: width, height: height)
     }
 
     private static func tj<T: BinaryInteger>(_ v: T) -> Int32 { Int32(truncatingIfNeeded: v) }
@@ -407,7 +420,7 @@ enum StoryOptimizer {
         var jpeg: UnsafeMutablePointer<UInt8>? = nil
         var size: Int = 0
         try raster.pixels.withUnsafeBufferPointer { p in
-            try check(tj3Compress8(handle, p.baseAddress, tj(width), tj(raster.pitch), tj(height), tj(TJPF_RGBX.rawValue), &jpeg, &size))
+            try check(tj3Compress8(handle, p.baseAddress, tj(raster.width), tj(raster.pitch), tj(raster.height), tj(TJPF_RGBX.rawValue), &jpeg, &size))
         }
         guard let jpeg, size > 0 else { throw Failure.encode("JPEG vazio") }
         defer { tj3Free(jpeg) }
@@ -453,7 +466,8 @@ enum StoryOptimizer {
         try autoreleasepool {
             guard let cg = loadSource(url) else { throw Failure.unreadable }
             let composed = compose(cg, options: options, params: params, background: backgroundColor(for: cg, options: options))
-            let raster = try applyTexture(rasterize(composed), params: params)
+            let size = outputSize(for: cg, options: options)
+            let raster = try applyTexture(rasterize(composed, width: size.width, height: size.height), params: params)
             var data = try (options.format == .jpg ? encodeJPEG(raster, params: params) : encodePNG(raster))
             // beta.29: com "Limpar hash e metadados" desligado, os metadados do original passam para a saída
             if !options.cleanMetadata, let original = try? Data(contentsOf: url) {
@@ -467,10 +481,12 @@ enum StoryOptimizer {
     /// Imagem do preview (mesma composição do arquivo final).
     static func preview(_ source: CGImage, options: StoryOptions, params: StoryParams) -> CGImage? {
         let composed = compose(source, options: options, params: params, background: backgroundColor(for: source, options: options))
+        let size = outputSize(for: source, options: options)
         // serrilhado e linhas rodam nos pixels: o preview passa pelo mesmo caminho do arquivo final
         if params.needsPixelPass {
-            return (try? applyTexture(rasterize(composed), params: params))?.image
+            return (try? applyTexture(rasterize(composed, width: size.width, height: size.height), params: params))?.image
         }
+        let canvas = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         return context.createCGImage(composed, from: canvas, format: .RGBA8, colorSpace: srgb)
     }
 
@@ -489,6 +505,18 @@ enum StoryOptimizer {
         f.scale = Float(scale)
         f.aspectRatio = 1
         return f.outputImage ?? img.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    }
+
+    /// Redimensiona a imagem (com origem em 0,0) e centraliza no quadro. beta.37: a borda é repetida antes de redimensionar;
+    /// sem isso o Lanczos mistura a última fileira de pixels com o vazio em volta, e ela saía mais escura.
+    private static func framed(_ img: CIImage, _ scale: CGFloat, in frame: CGRect) -> CIImage {
+        let w = (img.extent.width * scale).rounded(), h = (img.extent.height * scale).rounded()
+        let rect = CGRect(x: ((frame.width - w) / 2).rounded(), y: ((frame.height - h) / 2).rounded(), width: w, height: h)
+        let pad = max(8, (4 / scale).rounded(.up))
+        let padded = img.clampedToExtent().cropped(to: img.extent.insetBy(dx: -pad, dy: -pad))
+        return lanczos(padded, scale)
+            .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
+            .cropped(to: rect)
     }
 
     /// Centraliza no quadro com deslocamento inteiro (não borra os pixels).

@@ -8,7 +8,7 @@ using SkiaSharp;
 namespace IMPCriativos.Core.Story;
 
 /// <summary>
-/// 1.0.0-beta.21: estado do Otimizador em Lote (Stories 9:16) — lista de imagens, opções, fila e preview.
+/// 1.0.0-beta.21: estado do Camuflador (até a beta.30, Otimizador em Lote) — lista de imagens, opções, fila e preview.
 /// Fica num objeto único do app (não na tela), então o lote continua rodando se você trocar de aba.
 /// Não usa IA, não tem revisão e não gera custo. Só um resumo vai para o Histórico.
 /// </summary>
@@ -19,6 +19,8 @@ public sealed class StoryBatch
     public const int MaxItems = 100;
     /// <summary>Imagens processadas ao mesmo tempo (não trava a tela nem estoura a memória).</summary>
     public const int Concurrency = 4;
+    /// <summary>beta.37: no formato Original a imagem pode ter até 4096 px de lado (8 vezes mais pixels que o 9:16): duas por vez.</summary>
+    public const int ConcurrencyOriginal = 2;
     public static readonly HashSet<string> Accepted = new(StringComparer.OrdinalIgnoreCase) { "jpg", "jpeg", "png", "webp", "heic", "heif" };
 
     private const string OptionsKey = "storyOptimizer.options";
@@ -158,15 +160,15 @@ public sealed class StoryBatch
         }
     }
 
-    // preview (RGBX 1080×1920 ou a própria imagem de origem)
+    // preview (RGBX no tamanho da saída, ou a própria imagem de origem)
     public SKBitmap? PreviewBefore { get; private set; }
-    public byte[]? PreviewAfter { get; private set; }
+    public StoryImage? PreviewAfter { get; private set; }
     public string PreviewSummary { get; private set; } = "";
     public bool PreviewLoading { get; private set; }
-    public byte[]? InspectOriginal { get; private set; }
-    public byte[]? InspectPlain { get; private set; }
+    public StoryImage? InspectOriginal { get; private set; }
+    public StoryImage? InspectPlain { get; private set; }
 
-    /// <summary>1.0.0-beta.23: modal de inspeção Antes / Depois aberto (desenha as referências em 1080×1920).</summary>
+    /// <summary>1.0.0-beta.23: modal de inspeção Antes / Depois aberto (desenha as referências no tamanho da saída).</summary>
     public bool Inspecting
     {
         get => _inspecting;
@@ -305,7 +307,7 @@ public sealed class StoryBatch
         if (Running || Items.Count == 0) return Task.CompletedTask;
         if (OutputFolder is not string @base) { Notice = "Escolha a pasta de saída."; Notify(); return Task.CompletedTask; }
         var stamp = DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture);
-        var dest = Path.Combine(@base, $"stories_{stamp}");
+        var dest = Path.Combine(@base, $"stories_{stamp}{Options.Size.FolderSuffix()}");
         try { Directory.CreateDirectory(dest); }
         catch (Exception e)
         {
@@ -339,9 +341,9 @@ public sealed class StoryBatch
         TotalOutputs = jobs.Count;
         var started = DateTime.UtcNow;
         AppLog.Info(LogCategory.Exportacao, $"Camuflador: {total} imagem(ns) × {versions} versão(ões) → {Path.GetFileName(dest)}",
-            details: $"Enquadramento: {opts.Fit.Label()} · Intensidade: {opts.Intensity.Label()} · Linhas: " +
+            details: $"Formato: {opts.Size.Label()}{(opts.Size == StorySize.Original ? "" : $" · Enquadramento: {opts.Fit.Label()}")} · Intensidade: {opts.Intensity.Label()} · Linhas: " +
                      (opts.LinesEnabled ? $"{opts.LineStyle.Label()}, {opts.LineDirection.Label().ToLower(new CultureInfo("pt-BR"))}" : "não") +
-                     $" · Texturas: {opts.TexturePreset.Label()} · Formato: {opts.Format.Label()}{(opts.Mirror ? " · espelhado" : "")}" +
+                     $" · Texturas: {opts.TexturePreset.Label()} · Arquivo: {opts.Format.Label()}{(opts.Mirror ? " · espelhado" : "")}" +
                      $"{(opts.Intensity != StoryIntensity.Off && opts.Zoom ? " · zoom" : "")} · {(opts.CleanMetadata ? "hash novo, sem metadados" : "metadados mantidos")}");
         Notify();
 
@@ -350,7 +352,7 @@ public sealed class StoryBatch
         var ct = cts.Token;
         return Task.Run(async () =>
         {
-            await BoundedParallel.Run(jobs, Concurrency, async job =>
+            await BoundedParallel.Run(jobs, opts.Size == StorySize.Original ? ConcurrencyOriginal : Concurrency, async job =>
             {
                 if (ct.IsCancellationRequested) return (object?)null;
                 Update(job.Id, null, i => { if (i.Status.Kind == StatusKind.Pending) i.Status = Status.Processing; });
@@ -499,7 +501,7 @@ public sealed class StoryBatch
             try { await Task.Delay(120, cts.Token); } catch { return; }
             var p = StoryParams.Sample(opts, seed);
             SKBitmap? source = cached;
-            byte[]? after = null, original = null, plain = null;
+            StoryImage? after = null, original = null, plain = null;
             try
             {
                 source ??= StoryOptimizer.LoadSource(path);
@@ -508,7 +510,7 @@ public sealed class StoryBatch
                     after = StoryOptimizer.Preview(source, opts, p);
                     if (inspect)
                     {
-                        // sem nenhuma variação (nem espelho): só o enquadramento 9:16 escolhido
+                        // sem nenhuma variação (nem espelho): só o formato e o enquadramento escolhidos
                         original = StoryOptimizer.Preview(source, opts, new StoryParams());
                         // tudo igual ao arquivo final, menos as texturas — mesma geometria
                         plain = p.HasTexture ? StoryOptimizer.Preview(source, opts, p.WithoutTexture) : after;

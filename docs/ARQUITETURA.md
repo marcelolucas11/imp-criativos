@@ -88,7 +88,7 @@ e `linux-x64` para os testes. Tudo com cache. Licença: ver `docs/TERCEIROS.md`.
 
 **Testes:** `VideoTests` (Mac) e `VideoPlanTests`/`VideoRenderTests` (Windows e Linux) fabricam vídeos e conferem quadro a quadro; a paridade compara 452 saídas do `VideoPlan`, das regras e dos textos; as capturas do CI montam a prévia e processam um lote.
 
-## Camuflador (Stories 9:16; até a beta.30, "Otimizador em Lote") — beta.21
+## Camuflador (até a beta.30, "Otimizador em Lote") — beta.21
 
 Aba independente dos lotes de IA (`SidebarItem.storyOptimizer` → `StoryOptimizerView`). Não cria `Job`, não usa provedor de IA,
 não entra na lista de lotes nem na estimativa de custo; o resumo de cada execução vai para o Histórico (categoria Exportação).
@@ -120,7 +120,7 @@ Também entrou `StoryOptions.versionsPerImage` (1–10). `StoryVersions.seed(see
 
 | Arquivo | Papel |
 |---|---|
-| `Pipeline/StoryTextureEffects.swift` | Só Foundation (entra nos testes). Passadas sobre o buffer RGBX 1080×1920 já desenhado: `applyEdgeJitter` (Sobel na luminância + dilatação de 2px → máscara; reamostragem nearest por degraus e jitter por linha/coluna só na máscara) e `applyLines` (LUT por modo de mistura, contadores módulo espaçamento, pixel exato) |
+| `Pipeline/StoryTextureEffects.swift` | Só Foundation (entra nos testes). Passadas sobre o buffer RGBX já desenhado: `applyEdgeJitter` (Sobel na luminância + dilatação de 2px → máscara; reamostragem nearest por degraus e jitter por linha/coluna só na máscara) e `applyLines` (LUT por modo de mistura, contadores módulo espaçamento, pixel exato) |
 | `Pipeline/StoryOptimizerParams.swift` | `StoryTexture` (chaves e níveis 0–100%), `StoryTexturePreset` (Desligado/Sutil/Equilibrado/Intenso/Personalizado), `StoryOptions.texturePreset` e `customTexture` (leitura tolerante), campos novos em `StoryParams` e sorteios no fim de `sample` |
 | `Pipeline/StoryOptimizer.swift` | `compose`: aberração RGB (`CIMaximumCompositing` com R em +d e B em −d) e ofuscação (`CIMotionBlur` + `CIBloom` + `CIDissolveTransition`) antes do micro-ruído; `applyTexture` roda depois do `rasterize` (serrilhado e, por último, linhas), no arquivo final e no preview |
 | `Pipeline/StoryBatch.swift` | `inspecting`, `inspectOriginal` (só enquadrado) e `inspectPlain` (tudo menos texturas): só são desenhados enquanto a janela está aberta |
@@ -134,6 +134,8 @@ Também entrou `StoryOptions.versionsPerImage` (1–10). `StoryVersions.seed(see
 
 **beta.30 — irregularidade nos três estilos:** com `lineIrregularity > 0` (sempre, vindo da tela: `StoryTexture.irregularityRange` é 5–80%, e os níveis usam 10, 15, 20 e 30%), a Gravura desvia para `inkIrregularLayer` e as Listras para o laço com `StripeCursor`; os dois usam os trechos do Tom (`toneStrength`) e `lineSeed`. A irregularidade `r` é a fração dos trechos que some (`segmentStrength`; antes era 0,3·r), em lugares sorteados pela semente. Na Gravura, cada linha anda de 0 até a folga entre as linhas (`inkShift`) e a força escolhe uma das 33 tabelas de `inkLevelLUTs`. Nas Listras, a divisa entre duas listras anda até ±0,25·`wander(r)` períodos (`stripeEdge`); a onda vale zero nela, então a troca de largura e de força não cria degrau. Com 0% (só nos testes) os dois continuam no caminho regular de antes.
 
+**beta.37 — formato de saída:** `StoryOptions.size` (`StorySize`: `story`, `feed`, `square`, `original`; chave `size`, ausente = `story`). `StoryOptimizer.outputSize` dá a largura e a altura de cada imagem, e todas as etapas usam esse quadro (`compose`, `rasterize(_:width:height:)`, `applyTexture`, JPEG e PNG). No `original` o quadro é a própria imagem lida (até 4096 px), então o enquadramento não roda e a transparência fica branca. O formato não entra no sorteio: a mesma semente dá os mesmos parâmetros em qualquer tamanho. As medidas das linhas são em pixels da saída; 9:16, 4:5 e 1:1 têm 1080 px de largura, então as linhas saem iguais nos três. No `original` a fila usa `concurrencyOriginal` (2). No Windows, os pixels andam com o tamanho em `StoryImage`.
+
 O serrilhado roda antes das linhas de propósito: as linhas, sendo de alto contraste, seriam tratadas como borda. Os efeitos de pixel ficam na CPU porque precisam de *nearest* exato e de deslocamento por linha/coluna, que o Core Image não faz sem um kernel próprio.
 
 Cada imagem recebe a semente ao entrar na lista: o preview e o arquivo final saem da mesma semente; "Novo sorteio" troca a semente.
@@ -146,7 +148,8 @@ O CI e o release rodam o script antes do XcodeGen (com cache).
 
 **Testes:** `StoryOptimizerParamsTests` (limites, presets, sementes, nomes) e `StoryOptimizerImageTests` (motor de verdade:
 ruído dentro de ±N, canal andando 1px, cantos cheios após rotação, fundo desfocado, cor dominante, EXIF/GPS/XMP removidos,
-JPEG progressivo/4:4:4 conforme o sorteio, PNG limpo, mesma semente = mesmo arquivo). As amostras vão para o artefato
+JPEG progressivo/4:4:4 conforme o sorteio, PNG limpo, mesma semente = mesmo arquivo, os quatro formatos de saída com todas as
+etapas ligadas e o Original com os mesmos pixels da entrada). As amostras vão para o artefato
 `amostras-otimizador-stories` do CI.
 
 ## Nicho: cassino e bet
