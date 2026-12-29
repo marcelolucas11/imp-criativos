@@ -353,6 +353,45 @@ final class StoryOptimizerParamsTests: XCTestCase {
         XCTAssertEqual(StoryNames.cleanPrefix("   "), "story")
     }
 
+    // MARK: - Formato de saída (beta.37)
+
+    func testOutputSizes() {
+        func px(_ s: StorySize, _ w: Int, _ h: Int) -> [Int] { let r = s.pixels(sourceWidth: w, sourceHeight: h); return [r.width, r.height] }
+        XCTAssertEqual(StorySize.allCases.map(\.label), ["9:16", "4:5", "1:1", "Original"])
+        for (w, h) in [(1080, 1350), (1920, 1080), (333, 517)] {
+            XCTAssertEqual(px(.story, w, h), [1080, 1920])
+            XCTAssertEqual(px(.feed, w, h), [1080, 1350])
+            XCTAssertEqual(px(.square, w, h), [1080, 1080])
+            XCTAssertEqual(px(.original, w, h), [w, h], "Original mantém a entrada")
+        }
+        XCTAssertEqual(StorySize.allCases.map(\.folderSuffix), ["", "_4x5", "_1x1", "_original"])
+    }
+
+    func testOutputSizeIsSavedAndOldSettingsStayInStories() throws {
+        XCTAssertEqual(StoryOptions().size, .story)
+        for json in [#"{"fit":"cover"}"#, #"{"size":"formato-que-nao-existe"}"#, #"{"size":7}"#] {
+            XCTAssertEqual(try JSONDecoder().decode(StoryOptions.self, from: Data(json.utf8)).size, .story, json)
+        }
+        for size in StorySize.allCases {
+            var o = StoryOptions()
+            o.size = size
+            XCTAssertEqual(try JSONDecoder().decode(StoryOptions.self, from: JSONEncoder().encode(o)), o)
+        }
+    }
+
+    /// Trocar o formato não muda o sorteio: a mesma semente dá os mesmos ajustes em 9:16, 4:5, 1:1 e Original.
+    func testOutputSizeDoesNotChangeTheDraw() {
+        var o = StoryOptions()
+        o.intensity = .aggressive
+        o.zoom = true
+        o.setLinesEnabled(true)
+        let base = StoryParams.sample(o, seed: 99)
+        for size in StorySize.allCases {
+            o.size = size
+            XCTAssertEqual(StoryParams.sample(o, seed: 99), base)
+        }
+    }
+
     func testDecodingOldOrPartialSettingsKeepsDefaults() throws {
         let json = #"{"fit":"solid","prefix":"cliente"}"#.data(using: .utf8)!
         let o = try JSONDecoder().decode(StoryOptions.self, from: json)

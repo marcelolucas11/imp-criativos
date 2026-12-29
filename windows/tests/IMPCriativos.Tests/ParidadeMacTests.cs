@@ -103,6 +103,18 @@ public class ParidadeMacTests
         o["guia"] = HelpGuide.PlainText;
         VideoParity.Fill(o);
 
+        // 1.0.0-beta.37: formato de saída do Camuflador (textos, tamanhos e final da pasta)
+        foreach (var size in StoryLabels.Sizes)
+            o[$"camuflador.formato.{Raw(size)}"] = string.Join("\n", size.Label(), size.Hint(), size.FolderSuffix(),
+                string.Join(" ", new[] { (1080, 1350), (1920, 1080), (333, 517), (0, 0) }.Select(s =>
+                {
+                    var (w, h) = size.Pixels(s.Item1, s.Item2);
+                    return $"{w}x{h}";
+                })));
+        o["camuflador.enquadramento"] = string.Join("\n", StoryLabels.Fits.Select(f => $"{f.Label()}: {f.Hint()}"));
+        o["camuflador.textos"] = string.Join("\n", StoryLabels.OffHint, StoryLabels.ZoomHint, StoryLabels.ZoomOffCustomNote,
+            StoryLabels.CleanMetadataOnHint, StoryLabels.CleanMetadataOffHint);
+
         var cases = new List<(string, StoryOptions)>();
         foreach (var i in StoryLabels.Intensities)
         {

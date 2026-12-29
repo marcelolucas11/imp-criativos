@@ -33,7 +33,7 @@ public sealed class HomeView : Page
         var actions = new UniformGrid3(4);
         actions.Add(Action(Ico.Batch, "Novo lote", "Limpa os criativos e cria variações de cada um com IA.", new SidebarItem.NewJob()));
         actions.Add(Action(Ico.Eraser, "Limpar logo", "Só tira o logo e os dados da empresa, sem criar variações.", new SidebarItem.CleanOnly()));
-        actions.Add(Action(Ico.Mask, "Camuflador", "Prepara até 100 imagens para Stories com linhas e texturas. Sem IA e sem custo.", new SidebarItem.StoryOptimizer()));
+        actions.Add(Action(Ico.Mask, "Camuflador", "Prepara até 100 imagens para Stories e Feed com linhas e texturas. Sem IA e sem custo.", new SidebarItem.StoryOptimizer()));
         actions.Add(Action(Ico.Video, "Editor de vídeo", "Capa, vídeo no final, formato e limpeza em até 50 vídeos. Sem IA e sem custo.", new SidebarItem.VideoEditor()));
         U.Add(root, actions.Panel, 20);
 

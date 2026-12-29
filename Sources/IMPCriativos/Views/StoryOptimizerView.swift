@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// 1.0.0-beta.21: aba "Camuflador" (até a beta.30, "Otimizador em Lote (Stories 9:16)").
-/// Até 100 imagens → 1080×1920, sem metadados, com variações sutis sorteadas por imagem. Tudo no Mac, sem IA.
+/// Até 100 imagens em 9:16, 4:5, 1:1 ou no tamanho original, sem metadados, com variações sutis sorteadas por imagem. Tudo no Mac, sem IA.
 struct StoryOptimizerView: View {
     @ObservedObject private var batch = StoryBatch.shared
     @State private var dropTargeted = false
@@ -15,7 +15,7 @@ struct StoryOptimizerView: View {
         ScrollView {
             PageColumn(maxWidth: 1120, spacing: 18) {
                 PageHeader(title: "Camuflador",
-                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 1080×1920 (Stories 9:16), com variações, linhas e texturas. Roda no Mac, sem internet, sem IA e sem custo.")
+                           subtitle: "Até \(StoryBatch.maxItems) imagens por vez em 9:16, 4:5, 1:1 ou no tamanho original, com variações, linhas e texturas. Roda no Mac, sem internet, sem IA e sem custo.")
 
                 filesCard
                 if let notice = batch.notice {
@@ -98,26 +98,16 @@ struct StoryOptimizerView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 18) {
-            FormSection("Enquadramento 9:16") {
-                SegmentedRow("Modo") {
-                    Picker("Modo", selection: $batch.options.fit) {
-                        ForEach(StoryFit.allCases) { Text($0.label).tag($0) }
+            FormSection("Formato e enquadramento") {
+                // beta.37: 9:16, 4:5, 1:1 ou o tamanho de cada imagem
+                SegmentedRow("Formato de saída") {
+                    Picker("Formato de saída", selection: $batch.options.size) {
+                        ForEach(StorySize.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
-                Text(batch.options.fit.hint).font(.caption).foregroundStyle(.secondary)
-                if batch.options.fit == .solid {
-                    LabeledContent("Cor de fundo") {
-                        Picker("Cor de fundo", selection: $batch.options.solidColor) {
-                            ForEach(StorySolidColor.allCases) { Text($0.label).tag($0) }
-                        }
-                            .labelsHidden()
-                            .fixedSize()
-                    }
-                    if batch.options.solidColor == .custom {
-                        ColorPicker("Cor", selection: colorBinding, supportsOpacity: false)
-                    }
-                }
+                Text(batch.options.size.hint).font(.caption).foregroundStyle(.secondary)
+                if batch.options.size != .original { fitControls }
             }
 
             FormSection("Variações sutis") {
@@ -211,8 +201,8 @@ struct StoryOptimizerView: View {
             }
 
             FormSection("Saída") {
-                SegmentedRow("Formato") {
-                    Picker("Formato", selection: $batch.options.format) {
+                SegmentedRow("Tipo de arquivo") {
+                    Picker("Tipo de arquivo", selection: $batch.options.format) {
                         ForEach(StoryOutputFormat.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -262,6 +252,30 @@ struct StoryOptimizerView: View {
             }
         }
         .disabled(batch.running)
+    }
+
+    /// Como a imagem entra no quadro de 9:16, 4:5 ou 1:1 (no Original não há quadro para preencher).
+    @ViewBuilder
+    private var fitControls: some View {
+        SegmentedRow("Modo") {
+            Picker("Modo", selection: $batch.options.fit) {
+                ForEach(StoryFit.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+        Text(batch.options.fit.hint).font(.caption).foregroundStyle(.secondary)
+        if batch.options.fit == .solid {
+            LabeledContent("Cor de fundo") {
+                Picker("Cor de fundo", selection: $batch.options.solidColor) {
+                    ForEach(StorySolidColor.allCases) { Text($0.label).tag($0) }
+                }
+                    .labelsHidden()
+                    .fixedSize()
+            }
+            if batch.options.solidColor == .custom {
+                ColorPicker("Cor", selection: colorBinding, supportsOpacity: false)
+            }
+        }
     }
 
     @ViewBuilder
@@ -359,7 +373,7 @@ struct StoryOptimizerView: View {
                 slider("Espessura", $batch.options.customLines.thickness, StoryTexture.thicknessRange, step: 1, format: "%.0f px")
                 if batch.options.lineStyle == .tone {
                     slider("Ângulo", $batch.options.customLines.angle, StoryTexture.angleRange, step: 1, format: "%.0f°")
-                    Text("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
+                    Text("Medidas em pixels da imagem de saída. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     SegmentedRow("Mistura") {
@@ -373,7 +387,7 @@ struct StoryOptimizerView: View {
                         Text("**Overlay:** depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.")
                     }
                     .font(.caption).foregroundStyle(.secondary)
-                    Text("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
+                    Text("Medidas em pixels da imagem de saída, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -401,7 +415,7 @@ struct StoryOptimizerView: View {
     }
 
     /// beta.28: legenda do Personalizado das Listras suaves.
-    static let stripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%)."
+    static let stripeCaption = "Medidas em pixels da imagem de saída. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px em 1080 px de largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%)."
 
     /// Resumo das texturas do preset em uma linha.
     static func describe(_ t: StoryTexture) -> String {
@@ -499,9 +513,9 @@ struct StoryOptimizerView: View {
                 .disabled(batch.selected == nil)
                 .help("Abre o antes e depois em tela grande, com cortina, zoom e arrastar")
                 if let item = batch.selected {
-                    HStack(spacing: 10) {
+                    HStack(alignment: .top, spacing: 10) {
                         previewPane("Antes", batch.previewBefore)
-                        previewPane("Depois · 1080×1920", batch.previewAfter)
+                        previewPane(batch.previewAfter.map { "Depois · \($0.width)×\($0.height)" } ?? "Depois", batch.previewAfter)
                     }
                     Text(item.url.lastPathComponent).font(.caption).lineLimit(1).truncationMode(.middle)
                     if batch.options.versions > 1 {
@@ -525,7 +539,9 @@ struct StoryOptimizerView: View {
     }
 
     private func previewPane(_ title: String, _ image: CGImage?) -> some View {
-        VStack(spacing: 4) {
+        // beta.37: o quadro acompanha a proporção da imagem (até a altura do 9:16), sem tarja preta que pareça parte dela
+        let height: CGFloat = image.map { min(242, (136 * CGFloat($0.height) / CGFloat(max($0.width, 1))).rounded()) } ?? 242
+        return VStack(spacing: 4) {
             ZStack {
                 Rectangle().fill(Color.black)
                 if let image {
@@ -534,7 +550,7 @@ struct StoryOptimizerView: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            .frame(width: 136, height: 242)
+            .frame(width: 136, height: max(height, 24))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Brand.stroke))
             Text(title).font(.caption2).foregroundStyle(.secondary)

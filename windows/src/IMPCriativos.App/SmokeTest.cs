@@ -313,6 +313,38 @@ public static class SmokeTest
             Check(segments.Contains("E2"), $"{Path.GetFileName(output)}: com perfil sRGB (APP2)");
         }
 
+        // beta.37: os outros formatos de saída, clicando nos botões da tela
+        var expected = new Dictionary<StorySize, (int W, int H)[]>
+        {
+            [StorySize.Feed] = new[] { (1080, 1350), (1080, 1350), (1080, 1350) },
+            [StorySize.Square] = new[] { (1080, 1080), (1080, 1080), (1080, 1080) },
+            [StorySize.Original] = new[] { (1080, 1350), (1200, 1200), (1920, 1080) },
+        };
+        foreach (var (size, sizes) in expected)
+        {
+            try
+            {
+                Check(ClickButton(window, size.Label()) && batch.Options.Size == size, $"clicar em {size.Label()} troca o formato do Camuflador");
+                await WaitFor(() => !batch.PreviewLoading && batch.PreviewAfter != null);
+                await Pump(500);
+                Check(batch.PreviewAfter is StoryImage pre && (pre.Width, pre.Height) == sizes[0], $"prévia em {size.Label()}");
+                Capture(window, Path.Combine(shots, $"10-camuflador-{size.ToString().ToLowerInvariant()}.png"));
+                await batch.Start();
+                await WaitFor(() => !batch.Running, 120000);
+                Check(batch.LastRunFolder?.EndsWith(size.FolderSuffix()) == true, $"pasta do lote: {Path.GetFileName(batch.LastRunFolder)}");
+                for (var i = 0; i < sizes.Length; i++)
+                {
+                    using var image = batch.Items[i].Output is string file ? SKBitmap.Decode(file) : null;
+                    Check(image != null && (image.Width, image.Height) == sizes[i], $"{size.Label()}, imagem {i + 1}: {image?.Width}×{image?.Height}");
+                }
+            }
+            catch (Exception e)
+            {
+                Fail($"formato {size.Label()}: {e.Message}");
+            }
+        }
+        Check(ClickButton(window, "9:16") && batch.Options.Size == StorySize.Story, "clicar em 9:16 volta o formato do Camuflador");
+
         // mesma semente → mesmo arquivo
         var options = batch.Options;
         var p = StoryParams.Sample(options, 424242UL);

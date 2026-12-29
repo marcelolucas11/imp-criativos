@@ -1,5 +1,19 @@
 # Histórico de versões
 
+## [1.0.0-beta.37] — 2026-12-29
+
+**Camuflador: escolha do formato de saída**
+
+Mac e Windows. Antes, o Camuflador só gravava em 9:16.
+
+- **Formato de saída**, no primeiro quadro da tela: **9:16** (1080×1920), **4:5** (1080×1350), **1:1** (1080×1080) ou **Original**. De fábrica continua 9:16.
+- **Original** mantém a largura e a altura de cada imagem, sem cortar nem pôr fundo. Só diminui o que passar de 4096 px no lado maior. Transparência vira branco.
+- **Enquadramento** (Preencher, Fundo desfocado ou Cor sólida) vale para 9:16, 4:5 e 1:1. No Original ele some da tela.
+- **Antes / Depois** mostra o tamanho do arquivo que vai sair e acompanha a proporção da imagem.
+- **Pasta do lote:** ganha o formato no fim do nome (`stories_data_hora_4x5`, `_1x1` ou `_original`). Em 9:16, o nome não muda.
+- Na seção Saída, a escolha entre JPEG e PNG agora se chama **Tipo de arquivo**.
+- No Original, o lote roda 2 imagens por vez (nos outros, 4), porque as imagens podem ser bem maiores.
+
 ## [1.0.0-beta.36] — 2026-12-29
 
 **Limpeza desligada não gasta mais nada**

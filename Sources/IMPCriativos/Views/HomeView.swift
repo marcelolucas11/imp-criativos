@@ -37,7 +37,7 @@ struct HomeView: View {
                     ActionCard(symbol: "eraser", title: "Limpar logo",
                                text: "Só tira o logo e os dados da empresa, sem criar variações.", action: { model.selection = .cleanOnly })
                     ActionCard(symbol: "theatermasks", title: "Camuflador",
-                               text: "Prepara até 100 imagens para Stories com linhas e texturas. Sem IA e sem custo.", action: { model.selection = .storyOptimizer })
+                               text: "Prepara até 100 imagens para Stories e Feed com linhas e texturas. Sem IA e sem custo.", action: { model.selection = .storyOptimizer })
                     ActionCard(symbol: "film", title: "Editor de vídeo",
                                text: "Capa, vídeo no final, formato e limpeza em até 50 vídeos. Sem IA e sem custo.", action: { model.selection = .videoEditor })
                 }

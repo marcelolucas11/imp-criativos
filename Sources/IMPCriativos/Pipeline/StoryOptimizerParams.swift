@@ -27,6 +27,54 @@ struct SeededRandom: RandomNumberGenerator {
 
 // MARK: - Opções da tela
 
+/// 1.0.0-beta.37: formato de saída do Camuflador. Os nomes salvos são os mesmos do Editor de vídeo (`VideoFormat`).
+enum StorySize: String, CaseIterable, Identifiable, Codable {
+    case story
+    case feed
+    case square
+    case original
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .story: return "9:16"
+        case .feed: return "4:5"
+        case .square: return "1:1"
+        case .original: return "Original"
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .story: return "1080×1920, para Stories e Reels."
+        case .feed: return "1080×1350, para o Feed."
+        case .square: return "1080×1080, para o Feed, o carrossel e o Marketplace."
+        case .original: return "Mantém a largura e a altura de cada imagem, sem cortar nem pôr fundo. Só diminui o que passar de 4096 px no lado maior."
+        }
+    }
+
+    /// Largura e altura do arquivo final. No Original, as da própria imagem.
+    func pixels(sourceWidth: Int, sourceHeight: Int) -> (width: Int, height: Int) {
+        switch self {
+        case .story: return (1080, 1920)
+        case .feed: return (1080, 1350)
+        case .square: return (1080, 1080)
+        case .original: return (max(sourceWidth, 1), max(sourceHeight, 1))
+        }
+    }
+
+    /// Final do nome da pasta do lote, para separar os formatos (o 9:16 continua `stories_data_hora`).
+    var folderSuffix: String {
+        switch self {
+        case .story: return ""
+        case .feed: return "_4x5"
+        case .square: return "_1x1"
+        case .original: return "_original"
+        }
+    }
+}
+
 enum StoryFit: String, CaseIterable, Identifiable, Codable {
     case cover
     case blurFit
@@ -44,8 +92,8 @@ enum StoryFit: String, CaseIterable, Identifiable, Codable {
 
     var hint: String {
         switch self {
-        case .cover: return "Preenche todo o 1080×1920 e corta o que sobrar pelo centro (pode cortar texto nas bordas)."
-        case .blurFit: return "Mantém a imagem inteira no centro e preenche em cima e embaixo com uma cópia ampliada e desfocada dela."
+        case .cover: return "Preenche o quadro todo e corta o que sobrar pelo centro (pode cortar texto nas bordas)."
+        case .blurFit: return "Mantém a imagem inteira no centro e preenche o resto com uma cópia ampliada e desfocada dela."
         case .solid: return "Mantém a imagem inteira no centro sobre uma cor de fundo."
         }
     }
@@ -68,7 +116,7 @@ enum StorySolidColor: String, CaseIterable, Identifiable, Codable {
 }
 
 enum StoryIntensity: String, CaseIterable, Identifiable, Codable {
-    /// 1.0.0-beta.29: nenhuma variação sutil (só o enquadramento 9:16).
+    /// 1.0.0-beta.29: nenhuma variação sutil (só o formato e o enquadramento escolhidos).
     case off
     case light
     case moderate
@@ -103,8 +151,8 @@ enum StoryIntensity: String, CaseIterable, Identifiable, Codable {
 }
 
 extension StoryIntensity {
-    static let offHint = "Nenhuma variação: a imagem só é enquadrada em 9:16 e gravada em JPEG com qualidade fixa 92. As linhas e as texturas abaixo continuam valendo."
-    static let zoomHint = "Desligado: a imagem não é ampliada, cortada, girada nem inclinada além do enquadramento 9:16. Ligado: amplia um pouco para o micro-recorte, a micro-rotação e a micro-perspectiva da intensidade escolhida."
+    static let offHint = "Nenhuma variação: a imagem só passa para o formato escolhido e é gravada em JPEG com qualidade fixa 92. As linhas e as texturas abaixo continuam valendo."
+    static let zoomHint = "Desligado: a imagem não é ampliada, cortada, girada nem inclinada além do enquadramento escolhido. Ligado: amplia um pouco para o micro-recorte, a micro-rotação e a micro-perspectiva da intensidade escolhida."
     static let zoomOffCustomNote = "O Zoom está desligado: micro-recorte, micro-rotação e micro-perspectiva não rodam. Ligue o Zoom acima para usá-los."
     static let cleanMetadataOnHint = "Grava sem EXIF, GPS, XMP, IPTC, datas nem comentários (só o perfil de cor sRGB) e muda alguns pixels de forma invisível, para cada arquivo ter um hash (MD5/SHA) novo, diferente do original e das outras versões."
     static let cleanMetadataOffHint = "Desligado: copia os metadados do arquivo original (EXIF, XMP, IPTC e comentários) para a saída, com a orientação acertada, e não troca nenhum pixel. O IPTC só passa de JPEG para JPEG, e os textos de um PNG só para PNG."
@@ -470,7 +518,7 @@ struct StoryTexture: Codable, Equatable {
     var lineDirection: StoryLineDirection = .random
     /// Intensidade (0–100%), com curva própria (ver `lineAlpha`): 10–25% visível e sutil, 50% bem marcado, 80–100% forte.
     var lineOpacityPercent = 50.0
-    /// Em pixels da saída 1080×1920, medidos na horizontal. Espaçamento = período das linhas; espessura = faixa escura.
+    /// Em pixels da imagem de saída, medidos na horizontal. Espaçamento = período das linhas; espessura = faixa escura.
     var lineSpacing = 10.0
     var lineThickness = 2.0
     var lineBlend: StoryLineBlend = .hardLight
@@ -720,6 +768,8 @@ struct StoryLineSettings: Codable, Equatable {
 
 /// Tudo o que a tela do Otimizador escolhe. Fica salvo entre aberturas do app.
 struct StoryOptions: Codable, Equatable {
+    /// 1.0.0-beta.37: formato de saída (9:16, 4:5, 1:1 ou o tamanho de cada imagem). De fábrica, 9:16, como antes.
+    var size: StorySize = .story
     var fit: StoryFit = .blurFit
     var solidColor: StorySolidColor = .black
     var customColor: RGBColor = .black
@@ -861,6 +911,8 @@ struct StoryOptions: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = StoryOptions()
+        // beta.37: salvo antes desta versão → 9:16
+        size = (try? c.decodeIfPresent(StorySize.self, forKey: .size)) ?? d.size
         fit = (try? c.decodeIfPresent(StoryFit.self, forKey: .fit)) ?? d.fit
         solidColor = (try? c.decodeIfPresent(StorySolidColor.self, forKey: .solidColor)) ?? d.solidColor
         customColor = (try? c.decodeIfPresent(RGBColor.self, forKey: .customColor)) ?? d.customColor

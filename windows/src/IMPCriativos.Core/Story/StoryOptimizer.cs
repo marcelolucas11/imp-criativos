@@ -4,11 +4,11 @@ using SkiaSharp;
 namespace IMPCriativos.Core.Story;
 
 /// <summary>
-/// 1.0.0-beta.21: motor do Otimizador em Lote (Stories 9:16). 100% local: SkiaSharp para enquadrar e ajustar
+/// 1.0.0-beta.21: motor do Camuflador (até a beta.30, Otimizador em Lote; até a beta.36, só Stories 9:16). 100% local: SkiaSharp para enquadrar e ajustar
 /// e libjpeg-turbo para gravar o JPEG. Nenhuma chamada de rede, nenhuma IA.
 ///
 /// Mesma ordem do Mac (Core Image), por imagem:
-///   leitura (orientação EXIF aplicada, maior lado até 4096 px) → espelho (opcional) → enquadramento 9:16
+///   leitura (orientação EXIF aplicada, maior lado até 4096 px) → espelho (opcional) → formato e enquadramento
 ///   → micro-recorte/rotação → micro-perspectiva → brilho/contraste/saturação → temperatura → nitidez ou suavização
 ///   → deslocamento de canal → granulação → riscos diagonais → vinheta → aberração cromática RGB → bloom/ofuscação
 ///   → micro-ruído → pixels novos em sRGB → serrilhado das bordas → linhas diagonais (pixel exato)
@@ -24,6 +24,7 @@ namespace IMPCriativos.Core.Story;
 /// </summary>
 public static class StoryOptimizer
 {
+    /// <summary>Tamanho do 9:16, o formato de fábrica. O tamanho de cada saída vem de <see cref="OutputSize"/> (beta.37).</summary>
     public const int Width = 1080;
     public const int Height = 1920;
     /// <summary>Limite de leitura: fotos enormes são lidas já reduzidas.</summary>
@@ -41,10 +42,13 @@ public static class StoryOptimizer
 
     public static SKBitmap? LoadSource(string path) => ImageTools.Load(path, MaxSourcePixel);
 
-    /// <summary>Cor de fundo do modo "Cor sólida" (e da transparência de PNGs).</summary>
+    /// <summary>1.0.0-beta.37: largura e altura da saída de uma imagem, conforme o formato escolhido.</summary>
+    public static (int Width, int Height) OutputSize(SKBitmap source, StoryOptions options) => options.Size.Pixels(source.Width, source.Height);
+
+    /// <summary>Cor de fundo do modo "Cor sólida" (e da transparência de PNGs). No Original não há fundo: a transparência fica branca.</summary>
     public static RGBColor BackgroundColor(SKBitmap source, StoryOptions options)
     {
-        if (options.Fit != StoryFit.Solid) return new RGBColor(1, 1, 1);
+        if (options.Fit != StoryFit.Solid || options.Size == StorySize.Original) return new RGBColor(1, 1, 1);
         return options.SolidColor switch
         {
             StorySolidColor.Black => RGBColor.Black,
@@ -69,15 +73,16 @@ public static class StoryOptimizer
     private static SKColor ToColor(RGBColor c) => new(
         (byte)Math.Clamp(R.Round(c.R * 255), 0, 255), (byte)Math.Clamp(R.Round(c.G * 255), 0, 255), (byte)Math.Clamp(R.Round(c.B * 255), 0, 255));
 
-    private static SKBitmap NewCanvasBitmap() =>
-        new(new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb()));
+    private static SKBitmap NewCanvasBitmap(int w, int h) =>
+        new(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb()));
 
     // MARK: - Composição
 
-    /// <summary>Monta a imagem final 1080×1920 em ponto flutuante (RGB 0–1, de cima para baixo). Usada no lote e no preview.</summary>
+    /// <summary>Monta a imagem final, no tamanho de <see cref="OutputSize"/>, em ponto flutuante (RGB 0–1, de cima para baixo). Usada no lote e no preview.</summary>
     public static float[] Compose(SKBitmap source, StoryOptions options, StoryParams p, RGBColor background)
     {
-        float W = Width, H = Height;
+        var (w, h) = OutputSize(source, options);
+        float W = w, H = h;
         var bg = ToColor(background);
 
         // espelho + transparência sobre o fundo escolhido (cor sólida) ou branco
@@ -90,27 +95,31 @@ public static class StoryOptimizer
         }
         using var img = SKImage.FromBitmap(flat);
 
-        // 1) Enquadramento 9:16
+        // 1) Formato e enquadramento. No Original o quadro é a própria imagem: nada a cortar nem a preencher.
         float sw = Math.Max(img.Width, 1), sh = Math.Max(img.Height, 1);
         var coverScale = Math.Max(W / sw, H / sh);
         var fitScale = Math.Min(W / sw, H / sh);
-        using var framed = NewCanvasBitmap();
+        using var framed = NewCanvasBitmap(w, h);
         using (var c = new SKCanvas(framed))
         {
             switch (options.Fit)
             {
+                case var _ when options.Size == StorySize.Original:
+                    c.Clear(bg);
+                    c.DrawBitmap(flat, 0, 0);
+                    break;
                 case StoryFit.Cover:
                     c.Clear(SKColors.White);
-                    DrawCentered(c, img, coverScale);
+                    DrawCentered(c, img, coverScale, w, h);
                     break;
                 case StoryFit.BlurFit:
                 {
                     // cópia ampliada (um pouco além do necessário), desfocada e levemente escurecida
-                    using var back = NewCanvasBitmap();
+                    using var back = NewCanvasBitmap(w, h);
                     using (var bc = new SKCanvas(back))
                     {
                         bc.Clear(SKColors.Black);
-                        DrawCentered(bc, img, coverScale * 1.08f);
+                        DrawCentered(bc, img, coverScale * 1.08f, w, h);
                     }
                     using var backImg = SKImage.FromBitmap(back);
                     using var paint = new SKPaint
@@ -126,19 +135,19 @@ public static class StoryOptimizer
                     };
                     c.Clear(SKColors.Black);
                     c.DrawImage(backImg, 0, 0, paint);
-                    DrawCentered(c, img, fitScale);
+                    DrawCentered(c, img, fitScale, w, h);
                     break;
                 }
                 default:
                     c.Clear(bg);
-                    DrawCentered(c, img, fitScale);
+                    DrawCentered(c, img, fitScale, w, h);
                     break;
             }
         }
 
         var current = framed.Copy();
 
-        // 2) Micro-recorte e micro-rotação, voltando a exatos 1080×1920
+        // 2) Micro-recorte e micro-rotação, voltando ao tamanho exato da saída
         if (p.CropFraction > 0 || p.RotationDegrees != 0)
         {
             var zoomCrop = 1 / (1 - 2 * Math.Min(p.CropFraction, 0.1));
@@ -175,7 +184,7 @@ public static class StoryOptimizer
             current = next;
         }
 
-        var px = ToFloat(current);
+        var px = ToFloat(current, w, h);
         current.Dispose();
 
         // 3) Brilho, contraste e saturação (mesma fórmula do CIColorControls)
@@ -188,34 +197,34 @@ public static class StoryOptimizer
         // 4) Micro-nitidez (Unsharp Mask) ou suavização mínima
         if (p.SharpenIntensity > 0)
         {
-            var blur = Blur.Gaussian(px, Width, Height, 1.2f);
+            var blur = Blur.Gaussian(px, w, h, 1.2f);
             var k = (float)p.SharpenIntensity;
             for (var i = 0; i < px.Length; i++) px[i] += k * (px[i] - blur[i]);
         }
         else if (p.SoftenRadius > 0)
         {
-            px = Blur.Gaussian(px, Width, Height, (float)p.SoftenRadius);
+            px = Blur.Gaussian(px, w, h, (float)p.SoftenRadius);
         }
 
         // 5) Deslocamento de canal: R ou B andam 1px (deslocamento inteiro, sem reamostrar)
         if (p.ChromaticChannel is ChromaticChannel ch)
-            ShiftChannel(px, ch == ChromaticChannel.Red ? 0 : 2, p.ChromaticDX, -p.ChromaticDY);
+            ShiftChannel(px, ch == ChromaticChannel.Red ? 0 : 2, p.ChromaticDX, -p.ChromaticDY, w, h);
 
         // 6) Granulação de filme (monocromática, overlay ou soft-light)
-        if (p.GrainOpacity > 0) Grain(px, p);
+        if (p.GrainOpacity > 0) Grain(px, p, w, h);
 
         // 6b) Riscos diagonais pixel a pixel (beta.22): base ± k, média zero
         if (p.DiagonalAmplitude > 0)
         {
             var per = p.DiagonalPeriod == 4 ? 4 : 3;
             var k = (float)(p.DiagonalAmplitude / 255);
-            for (var y = 0; y < Height; y++)
-            for (var x = 0; x < Width; x++)
+            for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
             {
                 // o padrão do Mac é ancorado embaixo (y para cima): usa a mesma linha contada de baixo
-                var sign = StoryParams.DiagonalSign(x, Height - 1 - y, per, p.DiagonalAnti, p.DiagonalPhase);
+                var sign = StoryParams.DiagonalSign(x, h - 1 - y, per, p.DiagonalAnti, p.DiagonalPhase);
                 if (sign == 0) continue;
-                var o = (y * Width + x) * 3;
+                var o = (y * w + x) * 3;
                 px[o] += sign * k; px[o + 1] += sign * k; px[o + 2] += sign * k;
             }
         }
@@ -225,13 +234,13 @@ public static class StoryOptimizer
         {
             var half = MathF.Sqrt(W * W + H * H) / 2;
             float r0 = half * 0.45f, r1 = half, v = (float)p.Vignette;
-            for (var y = 0; y < Height; y++)
-            for (var x = 0; x < Width; x++)
+            for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
             {
                 var d = MathF.Sqrt((x + 0.5f - W / 2) * (x + 0.5f - W / 2) + (y + 0.5f - H / 2) * (y + 0.5f - H / 2));
                 var t = Math.Clamp((d - r0) / (r1 - r0), 0, 1);
                 if (t == 0) continue;
-                var o = (y * Width + x) * 3;
+                var o = (y * w + x) * 3;
                 px[o] += v * t; px[o + 1] += v * t; px[o + 2] += v * t;
             }
         }
@@ -239,22 +248,22 @@ public static class StoryOptimizer
         // 6d) Aberração cromática RGB (beta.23): R anda (+dx, +dy), B anda (−dx, −dy) e G fica
         if (p.AberrationDX != 0 || p.AberrationDY != 0)
         {
-            ShiftChannel(px, 0, p.AberrationDX, -p.AberrationDY);
-            ShiftChannel(px, 2, -p.AberrationDX, p.AberrationDY);
+            ShiftChannel(px, 0, p.AberrationDX, -p.AberrationDY, w, h);
+            ShiftChannel(px, 2, -p.AberrationDX, p.AberrationDY, w, h);
         }
 
         // 6e) Ofuscação (beta.23): micro-desfoque direcional + bloom nas luzes, misturados com o original
-        if (p.BloomLevel > 0) BloomPass(px, p);
+        if (p.BloomLevel > 0) BloomPass(px, p, w, h);
 
         // 7) Micro-ruído uniforme de ±N níveis por canal (quebra faixas de cor na compressão do Instagram)
         if (p.NoiseAmplitude > 0)
         {
             var k = (float)(p.NoiseAmplitude / 255);
             int ox = (int)p.NoiseOffsetX, oy = (int)p.NoiseOffsetY;
-            for (var y = 0; y < Height; y++)
-            for (var x = 0; x < Width; x++)
+            for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
             {
-                var o = (y * Width + x) * 3;
+                var o = (y * w + x) * 3;
                 for (var c = 0; c < 3; c++)
                     px[o + c] += (2 * Noise01(x + ox, y + oy, c) - 1) * k;
             }
@@ -262,25 +271,25 @@ public static class StoryOptimizer
         return px;
     }
 
-    private static void DrawCentered(SKCanvas c, SKImage img, float scale)
+    private static void DrawCentered(SKCanvas c, SKImage img, float scale, int w, int h)
     {
         var dw = img.Width * scale;
         var dh = img.Height * scale;
         // deslocamento inteiro (não borra os pixels), como o `centered` do Mac
-        var dx = MathF.Round((Width - dw) / 2, MidpointRounding.AwayFromZero);
-        var dy = MathF.Round((Height - dh) / 2, MidpointRounding.AwayFromZero);
+        var dx = MathF.Round((w - dw) / 2, MidpointRounding.AwayFromZero);
+        var dy = MathF.Round((h - dh) / 2, MidpointRounding.AwayFromZero);
         c.DrawImage(img, SKRect.Create(dx, dy, dw, dh), ImageTools.Lanczos);
     }
 
     /// <summary>Desenha a imagem com a matriz, repetindo as bordas (como o <c>clampedToExtent</c>).</summary>
     private static SKBitmap DrawTransformed(SKBitmap src, SKMatrix m)
     {
-        var dst = NewCanvasBitmap();
+        var dst = NewCanvasBitmap(src.Width, src.Height);
         using var c = new SKCanvas(dst);
         using var img = SKImage.FromBitmap(src);
         using var shader = img.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, ImageTools.Lanczos, m);
         using var paint = new SKPaint { Shader = shader };
-        c.DrawRect(0, 0, Width, Height, paint);
+        c.DrawRect(0, 0, src.Width, src.Height, paint);
         return dst;
     }
 
@@ -314,11 +323,11 @@ public static class StoryOptimizer
             (float)a[6, 8], (float)a[7, 8], 1);
     }
 
-    private static float[] ToFloat(SKBitmap bmp)
+    private static float[] ToFloat(SKBitmap bmp, int w, int h)
     {
         var bytes = bmp.Bytes; // RGBA premultiplicado (opaco aqui)
-        var px = new float[Width * Height * 3];
-        for (int i = 0, j = 0; i < Width * Height; i++, j += 4)
+        var px = new float[w * h * 3];
+        for (int i = 0, j = 0; i < w * h; i++, j += 4)
         {
             px[i * 3] = bytes[j] / 255f;
             px[i * 3 + 1] = bytes[j + 1] / 255f;
@@ -371,18 +380,18 @@ public static class StoryOptimizer
     }
 
     /// <summary>Move um canal (0 = R, 2 = B) em pixels inteiros, repetindo a borda.</summary>
-    private static void ShiftChannel(float[] px, int channel, int dx, int dy)
+    private static void ShiftChannel(float[] px, int channel, int dx, int dy, int w, int h)
     {
         if (dx == 0 && dy == 0) return;
-        var src = new float[Width * Height];
-        for (var i = 0; i < Width * Height; i++) src[i] = px[i * 3 + channel];
-        for (var y = 0; y < Height; y++)
+        var src = new float[w * h];
+        for (var i = 0; i < w * h; i++) src[i] = px[i * 3 + channel];
+        for (var y = 0; y < h; y++)
         {
-            var sy = Math.Clamp(y - dy, 0, Height - 1);
-            for (var x = 0; x < Width; x++)
+            var sy = Math.Clamp(y - dy, 0, h - 1);
+            for (var x = 0; x < w; x++)
             {
-                var sx = Math.Clamp(x - dx, 0, Width - 1);
-                px[(y * Width + x) * 3 + channel] = src[sy * Width + sx];
+                var sx = Math.Clamp(x - dx, 0, w - 1);
+                px[(y * w + x) * 3 + channel] = src[sy * w + sx];
             }
         }
     }
@@ -400,18 +409,18 @@ public static class StoryOptimizer
         }
     }
 
-    private static void Grain(float[] px, StoryParams p)
+    private static void Grain(float[] px, StoryParams p, int w, int h)
     {
         int ox = (int)p.GrainOffsetX, oy = (int)p.GrainOffsetY;
-        var g = new float[Width * Height * 3];
-        for (var y = 0; y < Height; y++)
-        for (var x = 0; x < Width; x++)
+        var g = new float[w * h * 3];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
         {
             var v = Noise01(x + ox, y + oy, 0);
-            var o = (y * Width + x) * 3;
+            var o = (y * w + x) * 3;
             g[o] = v; g[o + 1] = v; g[o + 2] = v;
         }
-        g = Blur.Gaussian(g, Width, Height, 0.6f);
+        g = Blur.Gaussian(g, w, h, 0.6f);
         var op = (float)p.GrainOpacity;
         for (var i = 0; i < px.Length; i++)
         {
@@ -426,7 +435,7 @@ public static class StoryOptimizer
         }
     }
 
-    private static void BloomPass(float[] px, StoryParams p)
+    private static void BloomPass(float[] px, StoryParams p, int w, int h)
     {
         var l = (float)Math.Min(p.BloomLevel, 1);
         // micro-desfoque direcional
@@ -434,25 +443,25 @@ public static class StoryOptimizer
         var steps = Math.Max(1, (int)MathF.Ceiling(radius));
         float cx = MathF.Cos((float)p.BlurAngle), cy = -MathF.Sin((float)p.BlurAngle);
         var soft = new float[px.Length];
-        for (var y = 0; y < Height; y++)
-        for (var x = 0; x < Width; x++)
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
         {
             float r = 0, g = 0, b = 0;
             var n = 0;
             for (var s = -steps; s <= steps; s++)
             {
                 var t = s * radius / steps;
-                var sx = Math.Clamp((int)MathF.Round(x + cx * t), 0, Width - 1);
-                var sy = Math.Clamp((int)MathF.Round(y + cy * t), 0, Height - 1);
-                var o2 = (sy * Width + sx) * 3;
+                var sx = Math.Clamp((int)MathF.Round(x + cx * t), 0, w - 1);
+                var sy = Math.Clamp((int)MathF.Round(y + cy * t), 0, h - 1);
+                var o2 = (sy * w + sx) * 3;
                 r += px[o2]; g += px[o2 + 1]; b += px[o2 + 2];
                 n++;
             }
-            var o = (y * Width + x) * 3;
+            var o = (y * w + x) * 3;
             soft[o] = r / n; soft[o + 1] = g / n; soft[o + 2] = b / n;
         }
         // bloom: brilho espalhado das luzes somado por cima
-        var glow = Blur.Gaussian(soft, Width, Height, 3 + 12 * l);
+        var glow = Blur.Gaussian(soft, w, h, 3 + 12 * l);
         var intensity = 0.15f + 0.65f * l;
         var mix = 0.25f + 0.7f * l;
         for (var i = 0; i < px.Length; i++)
@@ -468,8 +477,9 @@ public static class StoryOptimizer
     /// <summary>Pixels novos RGBX 8 bits sRGB (de cima para baixo). Nada do arquivo original passa daqui.</summary>
     public static byte[] Rasterize(float[] px)
     {
-        var o = new byte[Width * Height * 4];
-        for (int i = 0, j = 0; i < Width * Height; i++, j += 4)
+        var n = px.Length / 3;
+        var o = new byte[n * 4];
+        for (int i = 0, j = 0; i < n; i++, j += 4)
         {
             o[j] = (byte)Math.Clamp(R.Round(px[i * 3] * 255.0), 0, 255);
             o[j + 1] = (byte)Math.Clamp(R.Round(px[i * 3 + 1] * 255.0), 0, 255);
@@ -481,12 +491,12 @@ public static class StoryOptimizer
 
     /// <summary>Etapas de textura que rodam nos pixels (beta.23): serrilhado das bordas e, por último, as linhas.</summary>
     /// <remarks>beta.29: depois de tudo, a troca invisível de pixels do hash novo (chave "Limpar hash e metadados").</remarks>
-    public static void ApplyTexture(byte[] rgbx, StoryParams p)
+    public static void ApplyTexture(byte[] rgbx, StoryParams p, int width = Width, int height = Height)
     {
         if (!p.NeedsPixelPass) return;
-        if (p.JitterLevel > 0) StoryTextureEffects.ApplyEdgeJitter(rgbx, Width, Height, p.JitterLevel, p.JitterSeed);
-        if (p.LineOpacity > 0) StoryTextureEffects.ApplyLines(rgbx, Width, Height, p);
-        if (p.HashSeed != 0) StoryTextureEffects.ApplyHashNudge(rgbx, Width, Height, p.HashSeed);
+        if (p.JitterLevel > 0) StoryTextureEffects.ApplyEdgeJitter(rgbx, width, height, p.JitterLevel, p.JitterSeed);
+        if (p.LineOpacity > 0) StoryTextureEffects.ApplyLines(rgbx, width, height, p);
+        if (p.HashSeed != 0) StoryTextureEffects.ApplyHashNudge(rgbx, width, height, p.HashSeed);
     }
 
     private static byte[]? _icc;
@@ -543,30 +553,30 @@ public static class StoryOptimizer
         return list;
     }
 
-    public static byte[] EncodeJpeg(byte[] rgbx, StoryParams p)
+    public static byte[] EncodeJpeg(byte[] rgbx, StoryParams p, int width, int height)
     {
         if (TurboJpeg.Available)
         {
-            try { return TurboJpeg.Compress(rgbx, Width, Height, p.Quality, p.Chroma444, p.Progressive, SrgbIcc); }
+            try { return TurboJpeg.Compress(rgbx, width, height, p.Quality, p.Chroma444, p.Progressive, SrgbIcc); }
             catch (Exception e) { throw Failure.Encode(e.Message); }
         }
         // sem a libjpeg-turbo: o Skia grava (sem escolher subamostragem nem progressivo)
-        using var bmp = FromRgbx(rgbx);
+        using var bmp = FromRgbx(rgbx, width, height);
         using var data = bmp.Encode(SKEncodedImageFormat.Jpeg, p.Quality) ?? throw Failure.Encode("JPEG não finalizou");
         return data.ToArray();
     }
 
-    public static SKBitmap FromRgbx(byte[] rgbx)
+    public static SKBitmap FromRgbx(byte[] rgbx, int width, int height)
     {
-        var bmp = new SKBitmap(new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Opaque, SKColorSpace.CreateSrgb()));
+        var bmp = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque, SKColorSpace.CreateSrgb()));
         System.Runtime.InteropServices.Marshal.Copy(rgbx, 0, bmp.GetPixels(), rgbx.Length);
         return bmp;
     }
 
     /// <summary>PNG sem metadados (só os blocos de imagem e de cor).</summary>
-    public static byte[] EncodePng(byte[] rgbx)
+    public static byte[] EncodePng(byte[] rgbx, int width, int height)
     {
-        using var bmp = FromRgbx(rgbx);
+        using var bmp = FromRgbx(rgbx, width, height);
         using var data = bmp.Encode(SKEncodedImageFormat.Png, 100) ?? throw Failure.Encode("PNG não finalizou");
         return CleanPng(data.ToArray());
     }
@@ -594,20 +604,23 @@ public static class StoryOptimizer
     }
 
     /// <summary>Pixels finais (RGBX) de uma imagem: composição + texturas. O mesmo caminho do arquivo e do preview.</summary>
-    public static byte[] Render(SKBitmap source, StoryOptions options, StoryParams p)
+    public static StoryImage Render(SKBitmap source, StoryOptions options, StoryParams p)
     {
+        var (width, height) = OutputSize(source, options);
         var composed = Compose(source, options, p, BackgroundColor(source, options));
         var rgbx = Rasterize(composed);
-        ApplyTexture(rgbx, p);
-        return rgbx;
+        ApplyTexture(rgbx, p, width, height);
+        return new StoryImage(rgbx, width, height);
     }
 
     /// <summary>Processa uma imagem do lote e grava em <paramref name="output"/>. Devolve o tamanho do arquivo em bytes.</summary>
     public static int Process(string sourcePath, StoryOptions options, StoryParams p, string output)
     {
         using var src = LoadSource(sourcePath) ?? throw Failure.Unreadable;
-        var rgbx = Render(src, options, p);
-        var data = options.Format == StoryOutputFormat.Jpg ? EncodeJpeg(rgbx, p) : EncodePng(rgbx);
+        var image = Render(src, options, p);
+        var data = options.Format == StoryOutputFormat.Jpg
+            ? EncodeJpeg(image.Rgbx, p, image.Width, image.Height)
+            : EncodePng(image.Rgbx, image.Width, image.Height);
         // beta.29: com "Limpar hash e metadados" desligado, os metadados do original passam para a saída
         if (!options.CleanMetadata)
         {
@@ -618,8 +631,17 @@ public static class StoryOptimizer
         return data.Length;
     }
 
-    /// <summary>Imagem do preview (mesma composição do arquivo final), em RGBX 1080×1920.</summary>
-    public static byte[] Preview(SKBitmap source, StoryOptions options, StoryParams p) => Render(source, options, p);
+    /// <summary>Imagem do preview (mesma composição e mesmo tamanho do arquivo final).</summary>
+    public static StoryImage Preview(SKBitmap source, StoryOptions options, StoryParams p) => Render(source, options, p);
+}
+
+/// <summary>1.0.0-beta.37: pixels prontos (RGBX, de cima para baixo) com a largura e a altura, que mudam com o formato de saída.</summary>
+public sealed class StoryImage
+{
+    public StoryImage(byte[] rgbx, int width, int height) { Rgbx = rgbx; Width = width; Height = height; }
+    public byte[] Rgbx { get; }
+    public int Width { get; }
+    public int Height { get; }
 }
 
 /// <summary>Desfoque gaussiano em ponto flutuante (RGB intercalado), repetindo as bordas.</summary>

@@ -43,12 +43,13 @@ Não é um app de uso geral nem para rifas ou sorteios.
 
 Exemplo: 50 criativos × 4 variações = **50 limpos + 200 variações**.
 
-### Camuflador (Stories 9:16) — sem IA
+### Camuflador — sem IA
 
 Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘O; no Windows, na bandeja e em Ctrl+Shift+O). Roda **100% no computador**: sem internet, sem chave de API e sem custo.
 
 - Arraste até **100 imagens** (JPG, PNG, WebP, HEIC) ou uma pasta; miniaturas com status, remover item ou limpar tudo.
-- **Enquadramento 9:16 (1080×1920):** Preencher (corta o excesso), Fundo desfocado (imagem inteira + cópia desfocada em cima e embaixo) ou Cor sólida (preto, cor dominante ou cor escolhida).
+- **Formato de saída:** 9:16 (1080×1920), 4:5 (1080×1350), 1:1 (1080×1080) ou Original (a largura e a altura de cada imagem, até 4096 px no lado maior).
+- **Enquadramento** em 9:16, 4:5 e 1:1: Preencher (corta o excesso), Fundo desfocado (imagem inteira + cópia desfocada no resto) ou Cor sólida (preto, cor dominante ou cor escolhida).
 - **Limpar hash e metadados** (ligado de fábrica): cada imagem é redesenhada do zero; EXIF, IPTC, XMP, GPS, comentários e perfis antigos não passam, e o arquivo sai só com perfil sRGB. Uma troca invisível de pixels (8 blocos de 16 px, ±2 níveis) dá a cada arquivo um hash (MD5/SHA) novo, mesmo com as variações desligadas. Desligado, os metadados do original passam para a saída (com a orientação acertada) e nenhum pixel é trocado.
 - **Variações sorteadas por imagem**, em seis níveis: Desligado, Leve, Moderado, Normal, Agressivo e Personalizado. Os ajustes:
   - micro-recorte e rotação (Moderado: 0,5–1,5% e ±0,8°; Agressivo: até 5% e ±2°) e micro-perspectiva, só com a chave **Zoom** ligada (desligada de fábrica);
@@ -62,7 +63,7 @@ Aba própria no menu lateral (também no Início, na barra de menus e em ⇧⌘O
 - **Gravação:** JPEG pela libjpeg-turbo com qualidade 88–93, baseline ou progressivo e subamostragem 4:2:0 ou 4:4:4 sorteados; ou PNG. Nomes `story_001_a8f3k.jpg` (ou só sequenciais).
 - **Antes / Depois** da imagem selecionada com as configurações atuais (é exatamente o arquivo que vai sair) e "Novo sorteio".
 - **Inspecionar Antes / Depois:** janela grande com cortina arrastável ou lado a lado, zoom 100% / 200% / 400% com arrastar e "Re-randomizar Preview", para conferir o serrilhado, as linhas e o deslocamento RGB direto nas letras antes de processar o lote.
-- **Fila** com 4 imagens por vez, barra "X de Y", status por arquivo e Cancelar. Salva numa pasta `stories_data_hora` dentro da pasta escolhida e oferece **Baixar Tudo (.ZIP)**.
+- **Fila** com 4 imagens por vez (2 no formato Original), barra "X de Y", status por arquivo e Cancelar. Salva numa pasta `stories_data_hora` (com `_4x5`, `_1x1` ou `_original` no fim, conforme o formato) dentro da pasta escolhida e oferece **Baixar Tudo (.ZIP)**.
 
 ### Editor de vídeo — sem IA
 

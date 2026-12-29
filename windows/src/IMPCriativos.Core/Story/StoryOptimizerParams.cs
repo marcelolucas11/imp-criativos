@@ -45,11 +45,14 @@ internal static class R
 
 // MARK: - Opções da tela
 
+/// <summary>1.0.0-beta.37: formato de saída do Camuflador. Os nomes salvos são os mesmos do Editor de vídeo (<c>VideoFormat</c>).</summary>
+public enum StorySize { Story, Feed, Square, Original }
+
 public enum StoryFit { Cover, BlurFit, Solid }
 
 public enum StorySolidColor { Black, Dominant, Custom }
 
-/// <summary>1.0.0-beta.29: <c>Off</c> = nenhuma variação sutil (só o enquadramento 9:16).</summary>
+/// <summary>1.0.0-beta.29: <c>Off</c> = nenhuma variação sutil (só o formato e o enquadramento escolhidos).</summary>
 public enum StoryIntensity { Off, Light, Moderate, Normal, Aggressive, Custom }
 
 public enum StoryOutputFormat { Jpg, Png }
@@ -72,6 +75,7 @@ public enum StoryTexturePreset { Off, Subtle, Balanced, Intense, Custom }
 
 public static class StoryLabels
 {
+    public static readonly StorySize[] Sizes = { StorySize.Story, StorySize.Feed, StorySize.Square, StorySize.Original };
     public static readonly StoryFit[] Fits = { StoryFit.Cover, StoryFit.BlurFit, StoryFit.Solid };
     public static readonly StorySolidColor[] SolidColors = { StorySolidColor.Black, StorySolidColor.Dominant, StorySolidColor.Custom };
     public static readonly StoryIntensity[] Intensities = { StoryIntensity.Off, StoryIntensity.Light, StoryIntensity.Moderate, StoryIntensity.Normal, StoryIntensity.Aggressive, StoryIntensity.Custom };
@@ -82,6 +86,40 @@ public static class StoryLabels
     public static readonly StoryLineBlend[] Blends = { StoryLineBlend.HardLight, StoryLineBlend.Overlay };
     public static readonly StoryTexturePreset[] Presets = { StoryTexturePreset.Off, StoryTexturePreset.Subtle, StoryTexturePreset.Balanced, StoryTexturePreset.Intense, StoryTexturePreset.Custom };
 
+    public static string Label(this StorySize s) => s switch
+    {
+        StorySize.Story => "9:16",
+        StorySize.Feed => "4:5",
+        StorySize.Square => "1:1",
+        _ => "Original",
+    };
+
+    public static string Hint(this StorySize s) => s switch
+    {
+        StorySize.Story => "1080×1920, para Stories e Reels.",
+        StorySize.Feed => "1080×1350, para o Feed.",
+        StorySize.Square => "1080×1080, para o Feed, o carrossel e o Marketplace.",
+        _ => "Mantém a largura e a altura de cada imagem, sem cortar nem pôr fundo. Só diminui o que passar de 4096 px no lado maior.",
+    };
+
+    /// <summary>Largura e altura do arquivo final. No Original, as da própria imagem.</summary>
+    public static (int Width, int Height) Pixels(this StorySize s, int sourceWidth, int sourceHeight) => s switch
+    {
+        StorySize.Story => (1080, 1920),
+        StorySize.Feed => (1080, 1350),
+        StorySize.Square => (1080, 1080),
+        _ => (Math.Max(sourceWidth, 1), Math.Max(sourceHeight, 1)),
+    };
+
+    /// <summary>Final do nome da pasta do lote, para separar os formatos (o 9:16 continua <c>stories_data_hora</c>).</summary>
+    public static string FolderSuffix(this StorySize s) => s switch
+    {
+        StorySize.Story => "",
+        StorySize.Feed => "_4x5",
+        StorySize.Square => "_1x1",
+        _ => "_original",
+    };
+
     public static string Label(this StoryFit f) => f switch
     {
         StoryFit.Cover => "Preencher",
@@ -91,8 +129,8 @@ public static class StoryLabels
 
     public static string Hint(this StoryFit f) => f switch
     {
-        StoryFit.Cover => "Preenche todo o 1080×1920 e corta o que sobrar pelo centro (pode cortar texto nas bordas).",
-        StoryFit.BlurFit => "Mantém a imagem inteira no centro e preenche em cima e embaixo com uma cópia ampliada e desfocada dela.",
+        StoryFit.Cover => "Preenche o quadro todo e corta o que sobrar pelo centro (pode cortar texto nas bordas).",
+        StoryFit.BlurFit => "Mantém a imagem inteira no centro e preenche o resto com uma cópia ampliada e desfocada dela.",
         _ => "Mantém a imagem inteira no centro sobre uma cor de fundo.",
     };
 
@@ -124,8 +162,8 @@ public static class StoryLabels
     };
 
     // 1.0.0-beta.29: textos das chaves Desligado, Zoom e Limpar hash e metadados (iguais aos do Mac)
-    public const string OffHint = "Nenhuma variação: a imagem só é enquadrada em 9:16 e gravada em JPEG com qualidade fixa 92. As linhas e as texturas abaixo continuam valendo.";
-    public const string ZoomHint = "Desligado: a imagem não é ampliada, cortada, girada nem inclinada além do enquadramento 9:16. Ligado: amplia um pouco para o micro-recorte, a micro-rotação e a micro-perspectiva da intensidade escolhida.";
+    public const string OffHint = "Nenhuma variação: a imagem só passa para o formato escolhido e é gravada em JPEG com qualidade fixa 92. As linhas e as texturas abaixo continuam valendo.";
+    public const string ZoomHint = "Desligado: a imagem não é ampliada, cortada, girada nem inclinada além do enquadramento escolhido. Ligado: amplia um pouco para o micro-recorte, a micro-rotação e a micro-perspectiva da intensidade escolhida.";
     public const string ZoomOffCustomNote = "O Zoom está desligado: micro-recorte, micro-rotação e micro-perspectiva não rodam. Ligue o Zoom acima para usá-los.";
     public const string CleanMetadataOnHint = "Grava sem EXIF, GPS, XMP, IPTC, datas nem comentários (só o perfil de cor sRGB) e muda alguns pixels de forma invisível, para cada arquivo ter um hash (MD5/SHA) novo, diferente do original e das outras versões.";
     public const string CleanMetadataOffHint = "Desligado: copia os metadados do arquivo original (EXIF, XMP, IPTC e comentários) para a saída, com a orientação acertada, e não troca nenhum pixel. O IPTC só passa de JPEG para JPEG, e os textos de um PNG só para PNG.";
@@ -326,7 +364,7 @@ public sealed record StoryTexture
     public StoryLineDirection LineDirection { get; set; } = StoryLineDirection.Random;
     /// <summary>Intensidade (0–100%), com curva própria (ver <see cref="LineAlpha"/>).</summary>
     public double LineOpacityPercent { get; set; } = 50.0;
-    /// <summary>Em pixels da saída 1080×1920, medidos na horizontal.</summary>
+    /// <summary>Em pixels da imagem de saída, medidos na horizontal.</summary>
     public double LineSpacing { get; set; } = 10.0;
     public double LineThickness { get; set; } = 2.0;
     public StoryLineBlend LineBlend { get; set; } = StoryLineBlend.HardLight;
@@ -594,6 +632,8 @@ public sealed record StoryLineSettings
 [JsonConverter(typeof(StoryOptionsConverter))]
 public sealed class StoryOptions
 {
+    /// <summary>1.0.0-beta.37: formato de saída (9:16, 4:5, 1:1 ou o tamanho de cada imagem). De fábrica, 9:16, como antes.</summary>
+    public StorySize Size { get; set; } = StorySize.Story;
     public StoryFit Fit { get; set; } = StoryFit.BlurFit;
     public StorySolidColor SolidColor { get; set; } = StorySolidColor.Black;
     public RGBColor CustomColor { get; set; } = RGBColor.Black;
@@ -766,6 +806,8 @@ public sealed class StoryOptionsConverter : JsonConverter<StoryOptions>
         var d = new StoryOptions();
         var o = new StoryOptions();
         if (c.ValueKind != JsonValueKind.Object) return o;
+        // beta.37: salvo antes desta versão → 9:16
+        o.Size = StoryJson.Get(c, "size", d.Size, options);
         o.Fit = StoryJson.Get(c, "fit", d.Fit, options);
         o.SolidColor = StoryJson.Get(c, "solidColor", d.SolidColor, options);
         o.CustomColor = StoryJson.Get(c, "customColor", d.CustomColor, options);
@@ -821,6 +863,7 @@ public sealed class StoryOptionsConverter : JsonConverter<StoryOptions>
     public override void Write(Utf8JsonWriter writer, StoryOptions v, JsonSerializerOptions options)
     {
         writer.WriteStartObject();
+        writer.WriteString("size", TolerantEnumConverterFactory.RawValue(v.Size));
         writer.WriteString("fit", TolerantEnumConverterFactory.RawValue(v.Fit));
         writer.WriteString("solidColor", TolerantEnumConverterFactory.RawValue(v.SolidColor));
         writer.WritePropertyName("customColor");

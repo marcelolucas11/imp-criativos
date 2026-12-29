@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import CoreGraphics
 
-/// 1.0.0-beta.21: estado do Otimizador em Lote (Stories 9:16) — lista de imagens, opções, fila e preview.
+/// 1.0.0-beta.21: estado do Camuflador (até a beta.30, Otimizador em Lote) — lista de imagens, opções, fila e preview.
 ///
 /// Fica num objeto único do app (não na tela), então o lote continua rodando se você trocar de aba.
 /// Não entra no Histórico de lotes: não usa IA, não tem revisão e não gera custo. Só um resumo vai para o Histórico.
@@ -13,6 +13,8 @@ final class StoryBatch: ObservableObject {
     static let maxItems = 100
     /// Imagens processadas ao mesmo tempo (não trava a tela nem estoura a memória).
     static let concurrency = 4
+    /// beta.37: no formato Original a imagem pode ter até 4096 px de lado (8 vezes mais pixels que o 9:16): duas por vez.
+    static let concurrencyOriginal = 2
     static let accepted: Set<String> = ["jpg", "jpeg", "png", "webp", "heic", "heif"]
 
     private static let optionsKey = "storyOptimizer.options"
@@ -86,7 +88,7 @@ final class StoryBatch: ObservableObject {
     @Published private(set) var previewSummary = ""
     @Published private(set) var previewLoading = false
     /// 1.0.0-beta.23: modal de inspeção Antes / Depois. Enquanto aberto, o preview também desenha duas imagens de referência
-    /// em 1080×1920 (as mesmas do arquivo final): o original só enquadrado e a versão com tudo menos as texturas.
+    /// no tamanho do arquivo final: o original só enquadrado e a versão com tudo menos as texturas.
     @Published var inspecting = false {
         didSet {
             guard inspecting != oldValue else { return }
@@ -214,7 +216,7 @@ final class StoryBatch: ObservableObject {
             f.dateFormat = "yyyy-MM-dd_HHmmss"
             return f.string(from: Date())
         }()
-        let dest = base.appendingPathComponent("stories_\(stamp)", isDirectory: true)
+        let dest = base.appendingPathComponent("stories_\(stamp)\(options.size.folderSuffix)", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
         } catch {
@@ -243,13 +245,14 @@ final class StoryBatch: ObservableObject {
             }
         }
         totalOutputs = jobs.count
-        let cap = Self.concurrency
+        let cap = opts.size == .original ? Self.concurrencyOriginal : Self.concurrency
         let started = Date()
         // beta.29: zoom e limpeza em partes separadas (o compilador do Swift demora com uma interpolação longa demais)
         let zoomNote: String = opts.intensity != .off && opts.zoom ? " · zoom" : ""
+        let frameNote: String = "Formato: \(opts.size.label)" + (opts.size == .original ? "" : " · Enquadramento: \(opts.fit.label)")
         let cleanNote: String = opts.cleanMetadata ? "hash novo, sem metadados" : "metadados mantidos"
         AppLog.info(.exportacao, "Camuflador: \(total) imagem(ns) × \(versions) versão(ões) → \(dest.lastPathComponent)",
-                    details: "Enquadramento: \(opts.fit.label) · Intensidade: \(opts.intensity.label) · Linhas: \(opts.linesEnabled ? "\(opts.lineStyle.label), \(opts.lineDirection.label.lowercased())" : "não") · Texturas: \(opts.texturePreset.label) · Formato: \(opts.format.label)\(opts.mirror ? " · espelhado" : "")" + zoomNote + " · " + cleanNote)
+                    details: "\(frameNote) · Intensidade: \(opts.intensity.label) · Linhas: \(opts.linesEnabled ? "\(opts.lineStyle.label), \(opts.lineDirection.label.lowercased())" : "não") · Texturas: \(opts.texturePreset.label) · Arquivo: \(opts.format.label)\(opts.mirror ? " · espelhado" : "")" + zoomNote + " · " + cleanNote)
 
         runTask = Task { [weak self] in
             await BoundedParallel.run(jobs, limit: { cap }, work: { job -> Void? in
@@ -392,7 +395,7 @@ final class StoryBatch: ObservableObject {
                     let after = StoryOptimizer.preview(source, options: opts, params: params)
                     var original: CGImage? = nil, plain: CGImage? = nil
                     if inspect {
-                        // sem nenhuma variação (nem espelho): só o enquadramento 9:16 escolhido
+                        // sem nenhuma variação (nem espelho): só o formato e o enquadramento escolhidos
                         original = StoryOptimizer.preview(source, options: opts, params: StoryParams())
                         // tudo igual ao arquivo final, menos as texturas — mesma geometria, dá para comparar pixel a pixel
                         plain = params.hasTexture ? StoryOptimizer.preview(source, options: opts, params: params.withoutTexture) : after

@@ -57,11 +57,12 @@ public static class HelpGuide
             },
             "Escrever o nome exato da marca ajuda a limpeza a acertar. Use em criativos seus ou que você tem autorização para editar."),
         new(HelpTopic.KindOf.Stories, "Camuflador",
-            "Prepara até 100 imagens em 1080×1920 para Stories, com ajustes de cor, textura e linhas. Roda no computador, sem IA e sem custo.",
+            "Prepara até 100 imagens em 9:16, 4:5, 1:1 ou no tamanho original, com ajustes de cor, textura e linhas. Roda no computador, sem IA e sem custo.",
             new[]
             {
                 "Arraste as imagens ou uma pasta.",
-                "Escolha o enquadramento: Preencher, Fundo desfocado ou Cor sólida.",
+                "Escolha o formato de saída: 9:16, 4:5, 1:1 ou Original, que mantém a largura e a altura de cada imagem.",
+                "Se escolheu 9:16, 4:5 ou 1:1, escolha o enquadramento: Preencher, Fundo desfocado ou Cor sólida.",
                 "Ajuste a intensidade das variações, as linhas diagonais e as texturas. Cada parte tem a sua chave.",
                 "Clique em Inspecionar Antes / Depois e dê zoom nos textos para ver se continuam legíveis.",
                 "Escolha a pasta de saída e clique em Processar lote.",

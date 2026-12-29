@@ -453,6 +453,105 @@ public sealed class StoryOptimizerImageTests : IDisposable
         }
     }
 
+    // MARK: - Formato de saída (beta.37)
+
+    /// <summary>Tudo ligado de uma vez: serve para conferir que nenhuma etapa depende do 1080×1920.</summary>
+    private static StoryOptions EverythingOn(StorySize size, StoryOutputFormat format)
+    {
+        var o = new StoryOptions { Size = size, Format = format, Intensity = StoryIntensity.Aggressive, Zoom = true };
+        o.SelectTexturePreset(StoryTexturePreset.Intense);
+        o.SetLinesEnabled(true);
+        return o;
+    }
+
+    [Fact]
+    public void EveryOutputSizeInJpegAndPng()
+    {
+        var entries = new[] { ("deitada", 1600, 1200), ("em-pe", 1080, 1350), ("impar", 333, 517) };
+        for (var n = 0; n < entries.Length; n++)
+        {
+            var (name, w, h) = entries[n];
+            using var bmp = Colorful(w, h);
+            var source = WritePng(bmp, name + ".png");
+            for (var i = 0; i < StoryLabels.Sizes.Length; i++)
+            {
+                var size = StoryLabels.Sizes[i];
+                // alterna JPEG e PNG (nos dois formatos de arquivo, todos os tamanhos passam uma vez)
+                var format = n == 0 || (n + i) % 2 == 0 ? StoryOutputFormat.Jpg : StoryOutputFormat.Png;
+                var o = EverythingOn(size, format);
+                var p = StoryParams.Sample(o, 21);
+                var output = Path.Combine(_tmp, $"{name}-{size}.{format.FileExtension()}");
+                StoryOptimizer.Process(source, o, p, output);
+                var decoded = Decode(output);
+                Assert.NotNull(decoded);
+                Assert.Equal(size.Pixels(w, h), (decoded!.Value.W, decoded.Value.H));
+                if (n == 0 && Samples != null) File.Copy(output, Path.Combine(Samples, $"formato-{size}.jpg"), true);
+                if (name != "impar") continue;
+                // o preview tem o mesmo tamanho do arquivo
+                using var loaded = StoryOptimizer.LoadSource(source);
+                var preview = StoryOptimizer.Preview(loaded!, o, p);
+                Assert.Equal(size.Pixels(w, h), (preview.Width, preview.Height));
+                Assert.Equal(preview.Width * preview.Height * 4, preview.Rgbx.Length);
+            }
+        }
+    }
+
+    /// <summary>Original sem variações: o arquivo tem os mesmos pixels da entrada, em qualquer enquadramento.</summary>
+    [Fact]
+    public void OriginalKeepsEveryPixel()
+    {
+        foreach (var (w, h) in new[] { (640, 480), (333, 517), (5, 3) })
+        {
+            using var img = MakeImage(w, h, c =>
+            {
+                for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                    Fill(c, new SKColor((byte)(x * 37 % 256), (byte)(y * 53 % 256), (byte)((x + y) % 2 * 200)), x, y, 1, 1);
+            });
+            foreach (var fit in StoryLabels.Fits)
+            {
+                var image = StoryOptimizer.Render(img, new StoryOptions { Size = StorySize.Original, Fit = fit, SolidColor = StorySolidColor.Black }, new StoryParams());
+                Assert.Equal((w, h), (image.Width, image.Height));
+                Assert.Equal(img.Bytes, image.Rgbx);
+            }
+        }
+    }
+
+    /// <summary>Todas as etapas ligadas numa imagem minúscula: não pode quebrar.</summary>
+    [Fact]
+    public void TinyOriginalsSurviveEveryStep()
+    {
+        foreach (var (w, h) in new[] { (5, 3), (17, 40) })
+        {
+            using var img = Flat(0.4, 0.6, 0.2, w, h);
+            var source = WritePng(img, $"mini-{w}x{h}.png");
+            var o = EverythingOn(StorySize.Original, StoryOutputFormat.Png);
+            var output = Path.Combine(_tmp, $"mini-saida-{w}x{h}.png");
+            StoryOptimizer.Process(source, o, StoryParams.Sample(o, 8), output);
+            var decoded = Decode(output);
+            Assert.Equal((w, h), (decoded!.Value.W, decoded.Value.H));
+        }
+    }
+
+    /// <summary>4:5 e 1:1: Preencher cobre o quadro inteiro, e Cor sólida deixa a imagem inteira no meio com o fundo dos lados.</summary>
+    [Fact]
+    public void FeedAndSquareFraming()
+    {
+        using var green = Flat(0, 1, 0, 1000, 1000);
+        foreach (var size in new[] { StorySize.Feed, StorySize.Square })
+        {
+            var cover = StoryOptimizer.Render(green, new StoryOptions { Size = size, Fit = StoryFit.Cover }, new StoryParams());
+            int w = cover.Width, h = cover.Height;
+            foreach (var (x, y) in new[] { (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w / 2, h / 2) })
+                Assert.True(Pixel(cover.Rgbx, x, y, w).G > 250, $"{size} preenchido em {x},{y}");
+        }
+        var solid = StoryOptimizer.Render(green, new StoryOptions { Size = StorySize.Feed, Fit = StoryFit.Solid, SolidColor = StorySolidColor.Black }, new StoryParams());
+        Assert.True(Pixel(solid.Rgbx, 540, 60).G < 5, "faixa de cima com a cor de fundo");
+        Assert.True(Pixel(solid.Rgbx, 540, 1290).G < 5, "faixa de baixo com a cor de fundo");
+        Assert.True(Pixel(solid.Rgbx, 540, 675).G > 250);
+        Assert.True(Pixel(solid.Rgbx, 540, 145).G > 250, "a imagem começa em 135");
+    }
+
     [Fact]
     public void SameSeedGivesIdenticalFileAndDifferentSeedsDiffer()
     {
