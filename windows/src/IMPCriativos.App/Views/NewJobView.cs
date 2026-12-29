@@ -87,9 +87,21 @@ public sealed class NewJobView : Page
     /// <summary>O lote passa pela limpeza? (Sempre no módulo "Limpar logo"; no lote normal, a menos que seja desligada.)</summary>
     private bool Cleaning => _cleanOnly || !_skipClean;
 
-    private List<ProviderKind> UsedProviders => _cleanOnly
-        ? new List<ProviderKind> { CleanProvider, AnalysisProvider }
-        : (Cleaning ? new List<ProviderKind> { CleanProvider } : new List<ProviderKind>()).Concat(new[] { VariationProvider, AnalysisProvider }).ToList();
+    /// <summary>1.0.0-beta.36: com a limpeza desligada, a IA das checagens só é usada para conferir o texto das variações.</summary>
+    private bool UsesAnalysis => Cleaning || _verifyText;
+
+    private List<ProviderKind> UsedProviders
+    {
+        get
+        {
+            if (_cleanOnly) return new List<ProviderKind> { CleanProvider, AnalysisProvider };
+            var list = new List<ProviderKind>();
+            if (Cleaning) list.Add(CleanProvider);
+            list.Add(VariationProvider);
+            if (UsesAnalysis) list.Add(AnalysisProvider);
+            return list;
+        }
+    }
 
     private ProviderKind? MissingKey => UsedProviders.Where(p => !ApiKeyStore.HasKey(p)).Cast<ProviderKind?>().FirstOrDefault();
 
@@ -221,7 +233,7 @@ public sealed class NewJobView : Page
         rows.Add(Kit.FieldRow("Limpar logo e nome antes das variações",
             Kit.Switch("Limpar logo e nome antes das variações", !_skipClean, v => { _skipClean = !v; Rerender(); }),
             _skipClean
-                ? "Desligado: as imagens já vêm limpas e vão direto para as variações, sem custo de limpeza. Se a checagem achar marca, só avisa na revisão."
+                ? "Desligado: as imagens já vêm limpas e vão direto para as variações. Nenhuma IA é usada antes delas, então nada é gasto com limpeza. Se ainda houver marca escrita, o app só avisa na revisão."
                 : "Ligado: tira o logo e os dados da empresa antes de criar as variações."));
         return Kit.StepCard(2, "Variações", null, rows.ToArray());
     }
@@ -233,13 +245,14 @@ public sealed class NewJobView : Page
             rows.Add(Kit.FieldRow("IA da limpeza", ModelMenu.Create(ModelRole.Image, _cleanAI, c => { if (c != null) { _cleanPick = c; Rerender(); } })));
         if (!_cleanOnly)
             rows.Add(Kit.FieldRow("IA das variações", ModelMenu.Create(ModelRole.Image, _variationAI, c => { if (c != null) { _variationPick = c; Rerender(); } })));
-        rows.Add(Kit.FieldRow("IA das checagens", ModelMenu.Create(ModelRole.Text, _analysisAI, c => { if (c != null) { _analysisPick = c; Rerender(); } })));
+        if (UsesAnalysis)
+            rows.Add(Kit.FieldRow("IA das checagens", ModelMenu.Create(ModelRole.Text, _analysisAI, c => { if (c != null) { _analysisPick = c; Rerender(); } })));
         if (!_cleanOnly)
-            rows.Add(Kit.FieldRow("Conferir o texto de cada variação", Kit.Switch("Conferir o texto de cada variação", _verifyText, v => { _verifyText = v; UpdateFooter(); }),
+            rows.Add(Kit.FieldRow("Conferir o texto de cada variação", Kit.Switch("Conferir o texto de cada variação", _verifyText, v => { _verifyText = v; Rerender(); }),
                 "Avisa na revisão quando o texto sai diferente do original."));
         var summary = _cleanOnly
             ? $"Limpeza: {_cleanAI.Model} · Checagem: {_analysisAI.Model}"
-            : $"Variações: {_variationAI.Model} · Limpeza: {(Cleaning ? _cleanAI.Model : "desligada")} · Checagem: {_analysisAI.Model}";
+            : $"Variações: {_variationAI.Model} · Limpeza: {(Cleaning ? _cleanAI.Model : "desligada")} · Checagem: {(UsesAnalysis ? _analysisAI.Model : "desligada")}";
         return Kit.AdvancedCard("Opções avançadas", summary, _advancedOpen, v => { _advancedOpen = v; Rerender(); }, rows.ToArray());
     }
 
@@ -265,7 +278,7 @@ public sealed class NewJobView : Page
         label.VerticalAlignment = VerticalAlignment.Bottom;
         label.Margin = new Thickness(0, 0, 0, 4);
         var left = U.V(2, U.H(8, price, label),
-            U.Caption($"{est.ImageCalls} imagens geradas · {est.AnalysisCalls} checagens" + (Model.Settings.PlanningEnabled ? $" · {_files.Count} planejamentos" : "")));
+            U.Caption($"{est.ImageCalls} imagens geradas · {est.AnalysisCalls} checagens" + (Cleaning && Model.Settings.PlanningEnabled ? $" · {est.PlanningCalls} planejamentos" : "")));
         left.ToolTip = "Estimativa com a tabela de preços de Configurações → IA e chaves. O custo real é cobrado pelo Google ou pela OpenAI na sua conta.";
         var right = new List<UIElement>();
         if (MissingKey is ProviderKind k)
@@ -317,7 +330,7 @@ public sealed class NewJobView : Page
                 info.Add(axisTest ? $"teste de eixos: {job.VariationsPerItem} eixos por criativo" : $"{_variations} variações");
                 info.Add($"checagem de texto: {(_verifyText ? "sim" : "não")}");
             }
-            info.Add(Cleaning ? "limpeza ligada" : "limpeza desligada (imagens já limpas)");
+            info.Add(Cleaning ? "limpeza ligada" : "limpeza desligada (nenhuma IA antes das variações)");
             info.Add($"{SizeMode.Label} {_format.Label()}");
             AppLog.Info(LogCategory.Lote, $"Lote criado: {_files.Count} criativos.",
                 details: string.Join(" · ", info) + (job.Instructions is BatchInstructions ins ? $"\nInstruções: {ins.Raw}\n{ins.Summary}" : ""),
@@ -329,7 +342,7 @@ public sealed class NewJobView : Page
                 if (_variationPick != null) Model.Settings.AdoptForBatch(_variationPick, AIStage.Variation);
                 if (_formatPick is MetaFormat f) Model.Settings.DefaultFormat = f;
             }
-            if (_analysisPick != null) Model.Settings.AdoptForBatch(_analysisPick, AIStage.Analysis);
+            if (UsesAnalysis && _analysisPick != null) Model.Settings.AdoptForBatch(_analysisPick, AIStage.Analysis);
             Model.Runner.Start(job.Id);
             // limpa o formulário para o próximo lote
             _files = new List<string>();

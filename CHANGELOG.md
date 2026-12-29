@@ -1,5 +1,19 @@
 # Histórico de versões
 
+## [1.0.0-beta.36] — 2026-12-29
+
+**Limpeza desligada não gasta mais nada**
+
+Mac e Windows. Com "Limpar logo e nome antes das variações" desligado, o app ainda chamava a IA antes das variações. Agora não chama mais.
+
+- **Sem planejamento:** era 1 chamada por imagem, cerca de US$ 0,02.
+- **Sem checagem de marca:** era 1 chamada por imagem, cerca de US$ 0,002. No lugar dela, o próprio computador lê o texto da imagem, sem custo, e avisa na revisão se a marca estiver escrita.
+- **Sem refazer sozinho:** se um nome da lista de remoção aparecer numa variação, o app só avisa. Antes, pagava outra imagem.
+- **Texto das variações:** a IA copia o texto direto da imagem enviada. Instruções do lote continuam valendo.
+- **Custo estimado:** a barra de baixo mostra só o que o lote vai gastar.
+- **Conferir o texto de cada variação** continua com a sua chave, em Opções avançadas. Com ela desligada, a chave da IA das checagens nem é exigida.
+- **Refazer** na limpeza de uma imagem continua limpando de verdade, só aquela imagem.
+
 ## [1.0.0-beta.35] — 2026-12-24
 
 **Editor de vídeo: aberturas, ritmos, sorteio de combinações e entrada animada dos textos**

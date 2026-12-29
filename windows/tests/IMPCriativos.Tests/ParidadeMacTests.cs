@@ -53,6 +53,10 @@ public class ParidadeMacTests
                 o[$"prompts.variation.changes.{k}"] = Prompts.Variation(axis, null, "", textChanges: "Incluir \"Y\"", redoNote: null);
                 o[$"prompts.variation.semtexto.{k}"] = Prompts.Variation(axis, "", "", redoNote: null);
                 o[$"prompts.textCheck.{k}"] = Prompts.TextCheck("GANHE GIROS", new[] { "Logo" }, new[] { "AVIATOR" });
+                // 1.0.0-beta.36: limpeza desligada (texto copiado da imagem; checagem com a leitura do computador)
+                o[$"prompts.variation.referencia.{k}"] = Prompts.Variation(axis, null, "", forbidden: new[] { "AVIATOR" }, textFromReference: true);
+                o[$"prompts.textCheck.ocr.{k}"] = Prompts.TextCheck("GANHE GIROS", new[] { "Logo" }, fromOCR: true);
+                o[$"prompts.textCheck.ocr.changes.{k}"] = Prompts.TextCheck("GANHE GIROS", new[] { "Logo" }, new[] { "AVIATOR" }, true, " Trocar A por B ");
                 o[$"prompts.neutral.{k}"] = Prompts.Neutral("PROMPT");
                 var ins = new BatchInstructions
                 {
@@ -60,6 +64,22 @@ public class ParidadeMacTests
                 };
                 o[$"planner.prompt.{k}"] = CreativePlanner.Prompt(new[] { "Logo", "@x" }, " fixo ", ins);
                 o[$"planner.prompt.vazio.{k}"] = CreativePlanner.Prompt(Array.Empty<string>(), "", null);
+            }
+
+            // 1.0.0-beta.36: custo estimado e IAs obrigatórias com a limpeza ligada e desligada
+            var settings = new AppSettings(prefs);
+            foreach (var cleaning in new[] { true, false })
+            foreach (var verify in new[] { true, false })
+            {
+                var k = $"{(cleaning ? "limpeza" : "semlimpeza")}.{(verify ? "checagem" : "semchecagem")}";
+                var e = CostEstimator.Calculate(3, 4, ProviderKind.Openai, ProviderKind.Gemini, verify, settings, cleaning);
+                o[$"custo.{k}"] = $"{e.ImageCalls};{e.AnalysisCalls};{e.PlanningCalls};{e.Usd.ToString("F4", CultureInfo.InvariantCulture)}";
+                var job = new Job
+                {
+                    CleanProvider = ProviderKind.Openai, VariationProvider = ProviderKind.Gemini, AnalysisProvider = ProviderKind.Openai,
+                    VerifyText = verify, SkipCleaning = cleaning ? null : true,
+                };
+                o[$"ias.{k}"] = string.Join(",", JobRunner.RequiredProviders(job).Select(p => p.Raw()));
             }
         }
         finally

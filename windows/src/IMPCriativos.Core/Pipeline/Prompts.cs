@@ -128,7 +128,7 @@ public static class Prompts
     /// Cada eixo é uma direção de arte completa; as regras de coerência do nicho valem para todos.
     /// </summary>
     public static string Variation(VariationAxis axis, string? transcript, string extra, string direction = "", string textChanges = "",
-        IReadOnlyList<string>? forbidden = null, string rules = "", string? redoNote = null)
+        IReadOnlyList<string>? forbidden = null, string rules = "", string? redoNote = null, bool textFromReference = false)
     {
         var p = $$"""
             {{Niche.PromptContext}}
@@ -175,6 +175,15 @@ public static class Prompts
                 {{textChanges.Trimmed()}}
                 """;
         }
+        else if (textFromReference)
+        {
+            // 1.0.0-beta.36: limpeza desligada → ninguém transcreveu o texto; a IA da variação copia o da própria imagem
+            p += """
+
+
+                The image must contain the same text as the reference image, in Brazilian Portuguese. Read it carefully and copy every word, number, amount, accent and punctuation mark exactly. You may reposition and restyle it, but never rewrite, translate, shorten or misspell it, and do not add other text. Leave out only what these instructions tell you to remove; if that breaks a line, rewrite only that line, as little as possible, so it still reads naturally. If the reference has no text, do not add any.
+                """;
+        }
         else
         {
             p += "\n\nThe reference has no text. Do not add any text.";
@@ -189,16 +198,31 @@ public static class Prompts
         return p;
     }
 
-    public static string TextCheck(string expected, IReadOnlyList<string> removeItems, IReadOnlyList<string>? forbidden = null)
+    /// <summary>1.0.0-beta.36: <paramref name="fromOCR"/> = limpeza desligada; o texto esperado é a leitura do computador, que pode ter erros.</summary>
+    public static string TextCheck(string expected, IReadOnlyList<string> removeItems, IReadOnlyList<string>? forbidden = null,
+        bool fromOCR = false, string textChanges = "")
     {
         var items = removeItems.Select(r => $"- {r}").ToList();
         items.AddRange((forbidden ?? Array.Empty<string>()).Select(f => $"- the word/term \"{f}\" written anywhere (headlines, screens, thumbnails, logos)"));
         var list = string.Join("\n", items);
+        var note = "";
+        if (fromOCR)
+        {
+            note = """
+
+
+                The EXPECTED text was read automatically (OCR) from the original creative and may have misread, missing or out-of-order characters. Ignore differences that are clearly reading errors; report only real changes in words, numbers or amounts.
+                """;
+            if (!Niche.KeepNotices)
+                note += " Age and responsible-gambling notices were removed on purpose: do not report them.";
+            if (textChanges.Trimmed().Length > 0)
+                note += $"\nThe user asked for these text changes (Brazilian Portuguese), so they are expected:\n{textChanges.Trimmed()}";
+        }
         return $$"""
             {{Niche.PromptContext}}
             Compare the text visible in this image with the EXPECTED text below. Ignore line breaks, position, style and capitalization differences. Report spelling mistakes, missing words, extra words or wrong numbers.
             Also check whether any of these brand elements appear:
-            {{list}}
+            {{list}}{{note}}
 
             EXPECTED TEXT:
             <<<

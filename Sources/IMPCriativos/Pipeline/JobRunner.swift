@@ -65,7 +65,7 @@ final class JobRunner: ObservableObject {
         store.update(jobID) { $0.state = .running; $0.lastError = nil }
         AppLog.info(.lote, wasStarted ? "Lote retomado." : "Lote iniciado.",
                     details: """
-                    \(job.isCleanOnly ? "\(job.items.count) criativos · só limpeza (sem variações)" : "\(job.items.count) criativos · \(job.variationsPerItem) variações cada")\(job.isAxisTest ? " (teste de eixos: todos os eixos do conjunto)" : "")\(job.skipsCleaning ? " · limpeza desligada (imagens já limpas)" : "") · saída \(job.sizeMode.label) \(job.format.label)
+                    \(job.isCleanOnly ? "\(job.items.count) criativos · só limpeza (sem variações)" : "\(job.items.count) criativos · \(job.variationsPerItem) variações cada")\(job.isAxisTest ? " (teste de eixos: todos os eixos do conjunto)" : "")\(job.skipsCleaning ? " · limpeza desligada (nenhuma IA antes das variações)" : "") · saída \(job.sizeMode.label) \(job.format.label)
                     IA do lote — \(Self.providerSummary(job))
                     \(settings.summary)
                     """,
@@ -466,7 +466,8 @@ final class JobRunner: ObservableObject {
         let name = first.sourceName
 
         // 0. PLANEJAMENTO: a IA mais forte lê o pedido e o criativo e escreve as instruções exatas
-        if first.planDone != true && first.cleanStatus != .done {
+        // 1.0.0-beta.36: com a limpeza desligada não há planejamento (nada é gasto antes das variações)
+        if !job.usesSentImage(first), first.planDone != true && first.cleanStatus != .done {
             if settings.planningEnabled {
                 store.updateItem(jobID, itemID) { $0.cleanStatus = .running; $0.cleanRetryNote = "Planejando o criativo…"; $0.cleanRetryAt = nil }
                 let ctx = context(job, first, step: "Planejamento", category: .analise, attempts: attempts,
@@ -509,7 +510,7 @@ final class JobRunner: ObservableObject {
 
         // 1b. LIMPEZA DESLIGADA NO LOTE (1.0.0-beta.20): a imagem enviada já vem limpa → vai direto para as variações.
         // "Refazer" na limpeza (forceClean) continua limpando de verdade aquela imagem.
-        if !cleanDone, job.skipsCleaning, item.forceClean != true {
+        if !cleanDone, job.usesSentImage(item) {
             let src = folder.appendingPathComponent(item.originalFile)
             let rel = "limpos/\(Self.short(itemID))-enviado-\(Self.short(UUID())).png"
             Paths.ensure(folder.appendingPathComponent("limpos", isDirectory: true))
@@ -638,7 +639,32 @@ final class JobRunner: ObservableObject {
         guard let cleaned = store.job(jobID)?.items.first(where: { $0.id == itemID }),
               let cleanedRel = cleaned.cleanedFile else { return }
         let cleanedURL = folder.appendingPathComponent(cleanedRel)
-        if !cleaned.analysisDone {
+        // 1.0.0-beta.36: limpeza desligada → nenhuma IA aqui. Só a leitura do próprio Mac (sem custo), que avisa se
+        // a marca estiver escrita na imagem e serve de base para a checagem do texto das variações.
+        let sentAsIs = job.usesSentImage(cleaned)
+        // Texto lido só pelo Mac: as variações copiam o texto da própria imagem, porque a leitura pode ter erros.
+        // (Lotes da beta.35 que já tinham plano continuam com o texto final dele.)
+        let localText = sentAsIs && (plan?.finalText ?? "").isEmpty
+        if sentAsIs && !cleaned.analysisDone {
+            let ctx = context(job, cleaned, step: "Leitura do Mac", category: .analise, attempts: attempts, onStatus: nil)
+            let ocr = await Task.detached(operation: { LocalOCR.text(at: cleanedURL) }).value ?? ""
+            if Task.isCancelled { return }
+            let leftovers = ForbiddenTerms.found(in: ocr, terms: forbidden)
+            var expected = localText ? ocr : (plan?.finalText ?? ocr)
+            if !ForbiddenTerms.found(in: expected, terms: forbidden).isEmpty {
+                expected = ForbiddenTerms.strip(forbidden, from: expected)
+            }
+            let warning = leftovers.isEmpty ? nil
+                : "Marca na imagem enviada: \(leftovers.joined(separator: ", ")) (limpeza desligada; as variações foram instruídas a não escrever. Use Refazer na limpeza para limpar esta imagem)"
+            let finalExpected = expected
+            store.updateItem(jobID, itemID) {
+                $0.transcript = finalExpected.trimmed.isEmpty ? nil : finalExpected
+                $0.seenText = nil
+                $0.cleanWarning = warning
+                $0.analysisDone = true
+            }
+            if let warning { ctx.log(.warning, warning) }
+        } else if !cleaned.analysisDone {
             let ctx = context(job, cleaned, step: "Análise", category: .analise, attempts: attempts, onStatus: nil)
             let ocr = await Task.detached(operation: { LocalOCR.text(at: cleanedURL) }).value ?? ""
             var aiText = ""
@@ -677,11 +703,8 @@ final class JobRunner: ObservableObject {
             // Conferência por código: termo proibido lido pela IA ou pelo OCR do Mac → refaz sozinho uma vez
             let leftovers = ForbiddenTerms.found(in: aiText + "\n" + ocr, terms: forbidden)
 
-            // 1.0.0-beta.20: limpeza desligada pelo usuário → não limpa sozinho; só avisa na revisão
-            let userSkipped = job.skipsCleaning && cleaned.forceClean != true
-
             // 1.0.0-beta.8: a limpeza foi pulada, mas a checagem achou marca → faz a limpeza de verdade
-            if !userSkipped && cleaned.cleanSkipped == true && (!leftovers.isEmpty || !aiWarnings.isEmpty) {
+            if cleaned.cleanSkipped == true && (!leftovers.isEmpty || !aiWarnings.isEmpty) {
                 let found = (leftovers.isEmpty ? [] : ["termos: " + leftovers.joined(separator: ", ")]) + aiWarnings
                 store.updateItem(jobID, itemID) {
                     $0.cleanSkipped = false
@@ -693,7 +716,7 @@ final class JobRunner: ObservableObject {
                         details: found.joined(separator: "\n"))
                 return
             }
-            if !userSkipped && !leftovers.isEmpty && (cleaned.autoCleanRedos ?? 0) < Self.autoRedoLimit {
+            if !leftovers.isEmpty && (cleaned.autoCleanRedos ?? 0) < Self.autoRedoLimit {
                 let note = "Ainda aparece: \(leftovers.joined(separator: ", ")). Apague esses termos de TODA a imagem, inclusive do título, das telas e das miniaturas, reescrevendo a frase só o necessário."
                 store.updateItem(jobID, itemID) {
                     $0.autoCleanRedos = ($0.autoCleanRedos ?? 0) + 1
@@ -719,9 +742,7 @@ final class JobRunner: ObservableObject {
             }
 
             var warnings = aiWarnings
-            if userSkipped && !leftovers.isEmpty {
-                warnings.append("Marca na imagem enviada: \(leftovers.joined(separator: ", ")) (limpeza desligada; as variações foram instruídas a não escrever. Use Refazer na limpeza para limpar esta imagem)")
-            } else if !leftovers.isEmpty {
+            if !leftovers.isEmpty {
                 warnings.append("Termo proibido no limpo mesmo após refazer: \(leftovers.joined(separator: ", ")) (as variações foram instruídas a não escrever)")
             }
             if changesMissing { warnings.append("Alteração de texto não aplicada no limpo (as variações vão aplicar): \(textChanges.trimmed)") }
@@ -752,6 +773,7 @@ final class JobRunner: ObservableObject {
                                    aspect: Self.aspect(job.sizeMode, width: ready.pixelWidth, height: ready.pixelHeight),
                                    rules: plan?.variationRules ?? "", forbidden: forbidden, extra: extra,
                                    direction: direction, textChanges: textChanges,
+                                   sentAsIs: sentAsIs, localText: localText,
                                    config: config, rule: rule, attempts: attempts)
         let pendingVars = ready.variations.filter { $0.status == .pending || $0.status == .running }
         let gate = ProviderGate.image(job.variationProvider)
@@ -767,6 +789,7 @@ final class JobRunner: ObservableObject {
                 await self?.checkText(jobID: jobID, itemID: itemID, varID: check.varID, index: check.index, file: check.file,
                                       transcript: ready.transcript, removeItems: removeItems, forbidden: forbidden,
                                       ocrLeftovers: check.leftovers, verify: job.verifyText,
+                                      sentAsIs: sentAsIs, localText: localText, textChanges: textChanges,
                                       analysisChain: analysisChain, config: config, rule: rule, ctx: check.ctx)
             })
     }
@@ -783,6 +806,10 @@ final class JobRunner: ObservableObject {
         let extra: String
         let direction: String
         let textChanges: String
+        /// 1.0.0-beta.36: limpeza desligada → termo proibido na variação só avisa; o app não paga outra imagem sozinho.
+        let sentAsIs: Bool
+        /// O texto só foi lido pelo Mac: a variação copia o texto da imagem de referência.
+        let localText: Bool
         let config: ProviderConfig
         let rule: FallbackRule
         let attempts: Int
@@ -829,8 +856,9 @@ final class JobRunner: ObservableObject {
             let aspect = s.aspect
 
             while true {
-                let prompt = Prompts.variation(axis: axis, transcript: s.item.transcript, extra: s.extra, direction: s.direction,
-                                               textChanges: s.textChanges, forbidden: s.forbidden, rules: s.rules,
+                let prompt = Prompts.variation(axis: axis, transcript: s.localText ? nil : s.item.transcript, extra: s.extra,
+                                               direction: s.direction, textChanges: s.textChanges, forbidden: s.forbidden,
+                                               rules: s.rules, textFromReference: s.localText,
                                                redoNote: Self.joinNotes(v.redoNote, autoNote))
                 let (result, usedModel) = try await withFallback(chain, config: s.config, rule: s.rule, ctx: ctx,
                                                                  imageOp: true, explicit: v.providerOverride != nil) {
@@ -853,7 +881,7 @@ final class JobRunner: ObservableObject {
                 let target = out
                 let ocr = await Task.detached(operation: { LocalOCR.text(at: target) }).value ?? ""
                 ocrLeftovers = ForbiddenTerms.found(in: ocr, terms: s.forbidden)
-                guard !ocrLeftovers.isEmpty, redosUsed < Self.autoRedoLimit, !Task.isCancelled else { break }
+                guard !s.sentAsIs, !ocrLeftovers.isEmpty, redosUsed < Self.autoRedoLimit, !Task.isCancelled else { break }
                 redosUsed += 1
                 let redos = redosUsed
                 store.updateVariation(jobID, itemID, varID) { $0.autoRedos = redos }
@@ -900,7 +928,7 @@ final class JobRunner: ObservableObject {
     /// É auxiliar: falha aqui não derruba a variação. 1.0.0-beta.9: roda em paralelo com a próxima variação.
     private func checkText(jobID: UUID, itemID: UUID, varID: UUID, index: Int, file: URL,
                            transcript: String?, removeItems: [String], forbidden: [String], ocrLeftovers: [String],
-                           verify: Bool, analysisChain: [ModelChoice],
+                           verify: Bool, sentAsIs: Bool, localText: Bool, textChanges: String, analysisChain: [ModelChoice],
                            config: ProviderConfig, rule: FallbackRule, ctx: RequestContext) async {
         var checkCtx = ctx
         checkCtx.step = "Checagem de texto v\(index)"
@@ -910,10 +938,12 @@ final class JobRunner: ObservableObject {
 
         var warnings: [String] = []
         if !ocrLeftovers.isEmpty { warnings.append("Termo proibido: " + ocrLeftovers.joined(separator: ", ")) }
-        if verify, (transcript?.isEmpty == false || !forbidden.isEmpty),
+        // 1.0.0-beta.36: com a limpeza desligada, a IA não é chamada só para procurar marca (sem texto, não há o que conferir)
+        if verify, transcript?.isEmpty == false || (!sentAsIs && !forbidden.isEmpty),
            let jpeg = await Task.detached(operation: { ImageTools.uploadJPEG(file) }).value {
             do {
-                let prompt = Prompts.textCheck(expected: transcript ?? "(no text)", removeItems: removeItems, forbidden: forbidden)
+                let prompt = Prompts.textCheck(expected: transcript ?? "(no text)", removeItems: removeItems, forbidden: forbidden,
+                                               fromOCR: localText, textChanges: localText ? textChanges : "")
                 let (raw, _) = try await withFallback(analysisChain, config: config, rule: rule, ctx: checkCtx, quickSwitch: true) {
                     try await $0.analyze(jpeg, prompt: prompt)
                 }
@@ -946,13 +976,16 @@ final class JobRunner: ObservableObject {
     /// 1.0.0-beta.20: IAs que o lote realmente usa (a chave delas é obrigatória).
     static func requiredProviders(_ job: Job) -> [ProviderKind] {
         if job.isCleanOnly { return [job.cleanProvider, job.analysisProvider] }
-        if job.skipsCleaning { return [job.variationProvider, job.analysisProvider] }
+        // 1.0.0-beta.36: limpeza desligada → a IA das checagens só entra para conferir o texto das variações
+        if job.skipsCleaning { return [job.variationProvider] + (job.verifyText ? [job.analysisProvider] : []) }
         return [job.cleanProvider, job.variationProvider, job.analysisProvider]
     }
 
     static func providerSummary(_ job: Job) -> String {
         if job.isCleanOnly { return "limpeza: \(job.cleanProvider.label) · análise: \(job.analysisProvider.label)" }
-        if job.skipsCleaning { return "variações: \(job.variationProvider.label) · análise: \(job.analysisProvider.label)" }
+        if job.skipsCleaning {
+            return "variações: \(job.variationProvider.label) · checagem do texto: \(job.verifyText ? job.analysisProvider.label : "desligada")"
+        }
         return "limpeza: \(job.cleanProvider.label) · variações: \(job.variationProvider.label) · análise: \(job.analysisProvider.label)"
     }
 

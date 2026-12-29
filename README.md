@@ -31,7 +31,7 @@ Não é um app de uso geral nem para rifas ou sorteios.
 1. **Recebe os criativos** arrastados ou anexados (arquivos ou uma pasta; JPG, PNG, WebP e HEIC).
 2. **Limpa** cada criativo: remove logo, nome da empresa, @, site, telefone, CNPJ — a lista é editável em cada conjunto de **Prompts de variação** (botão dentro de Novo lote).
    - **Limpar logo** (menu lateral): módulo só de limpeza. Arraste ou anexe as imagens; o app remove o logo e os dados da empresa (e o que mais você pedir), confere e baixa os limpos (`limpar-logo_criativo_limpo.jpg`), no tamanho original ou nos verticais do Meta. Não cria variações.
-   - **Limpeza desligada:** no Novo lote, desligue "Limpar logo e nome antes das variações" quando as imagens já vierem limpas; elas vão direto para as variações, sem custo de limpeza.
+   - **Limpeza desligada:** no Novo lote, desligue "Limpar logo e nome antes das variações" quando as imagens já vierem limpas; elas vão direto para as variações. Nenhuma IA é usada antes delas (nem planejamento, nem análise), então nada é gasto com limpeza. A única cobrança além das imagens é a checagem do texto, que se desliga em Opções avançadas → "Conferir o texto de cada variação".
 3. **Confere** a limpeza e transcreve o texto do criativo.
 4. **Gera N variações** de cada um, cada uma num **eixo de variação** diferente, mantendo o texto exato. O app já vem com **50 eixos de cassino e bet** ([lista](docs/EIXOS-DE-VARIACAO.md)), usados em rodízio pelos criativos do lote: cada variação sai com cara de peça nova, sem fugir do jogo ou esporte do original.
    - **Teste de eixos:** coloque uma imagem e o app gera uma variação para cada eixo marcado no conjunto (até os 50), com o número e o nome do eixo em cada arquivo, para comparar os estilos.

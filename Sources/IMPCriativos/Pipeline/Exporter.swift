@@ -77,6 +77,8 @@ enum CostEstimator {
     struct Estimate {
         let imageCalls: Int
         let analysisCalls: Int
+        /// 1.0.0-beta.36: zero com o planejamento ou a limpeza desligados.
+        let planningCalls: Int
         let usd: Double
     }
 
@@ -84,12 +86,14 @@ enum CostEstimator {
     static func estimate(items: Int, variations: Int, clean: ProviderKind, variation: ProviderKind,
                          verifyText: Bool, settings: AppSettings, cleaning: Bool = true) -> Estimate {
         // 1.0.0-beta.20: com a limpeza desligada no lote, a imagem enviada é usada como está (sem custo de limpeza)
+        // 1.0.0-beta.36: e nada é gasto antes das variações (sem planejamento e sem análise)
         let cleanCost = cleaning ? Double(items) * settings.imagePrice(for: clean) : 0
         let varCost = Double(items * variations) * settings.imagePrice(for: variation)
-        let analysis = items + (verifyText ? items * variations : 0)
-        let planning = settings.planningEnabled ? Double(items) * settings.pricePlanning : 0
-        let total = cleanCost + varCost + Double(analysis) * settings.priceAnalysis + planning
-        return Estimate(imageCalls: items * ((cleaning ? 1 : 0) + variations), analysisCalls: analysis, usd: total)
+        let analysis = (cleaning ? items : 0) + (verifyText ? items * variations : 0)
+        let planning = cleaning && settings.planningEnabled ? items : 0
+        let total = cleanCost + varCost + Double(analysis) * settings.priceAnalysis + Double(planning) * settings.pricePlanning
+        return Estimate(imageCalls: items * ((cleaning ? 1 : 0) + variations), analysisCalls: analysis,
+                        planningCalls: planning, usd: total)
     }
 
     /// 1.0.0-beta.19: tempo estimado em minutos (faixa). Usa o tempo médio por imagem medido nesta sessão,
@@ -102,7 +106,8 @@ enum CostEstimator {
         let lat = max(10, secondsPerImage ?? 45)
         let base = Double(max(1, settings.maxImageRequests))
         let top = settings.fastMode ? Double(max(settings.maxImageRequests, settings.fastImageCeiling)) : base
-        let prelude = (settings.planningEnabled ? 40 : 0) + (cleaning ? lat : 0) + 15
+        // 1.0.0-beta.36: limpeza desligada → só a leitura do Mac antes das variações
+        let prelude = cleaning ? (settings.planningEnabled ? 40 : 0) + lat + 15 : 2
         let rounds = (Double(items) / Double(max(1, settings.maxConcurrent))).rounded(.up)
         let images = Double(items * variations)
         // 1.0.0-beta.20: só limpeza — o tempo é o das rodadas de limpeza (os criativos rodam em paralelo)

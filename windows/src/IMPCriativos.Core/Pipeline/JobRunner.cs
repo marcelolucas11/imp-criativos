@@ -112,7 +112,7 @@ public sealed class JobRunner
                         ? $"{job.Items.Count} criativos · só limpeza (sem variações)"
                         : $"{job.Items.Count} criativos · {job.VariationsPerItem} variações cada")
                     + (job.IsAxisTest ? " (teste de eixos: todos os eixos do conjunto)" : "")
-                    + (job.SkipsCleaning ? " · limpeza desligada (imagens já limpas)" : "")
+                    + (job.SkipsCleaning ? " · limpeza desligada (nenhuma IA antes das variações)" : "")
                     + $" · saída {job.SizeMode.Label} {job.Format.Label()}";
         AppLog.Info(LogCategory.Lote, wasStarted ? "Lote retomado." : "Lote iniciado.",
             details: $"{line1}\nIA do lote — {ProviderSummary(job)}\n{_settings.Summary}",
@@ -604,7 +604,8 @@ public sealed class JobRunner
         var name = first.SourceName;
 
         // 0. PLANEJAMENTO: a IA mais forte lê o pedido e o criativo e escreve as instruções exatas
-        if (first.PlanDone != true && first.CleanStatus != StepStatus.Done)
+        // 1.0.0-beta.36: com a limpeza desligada não há planejamento (nada é gasto antes das variações)
+        if (!job.UsesSentImage(first) && first.PlanDone != true && first.CleanStatus != StepStatus.Done)
         {
             if (_settings.PlanningEnabled)
             {
@@ -650,7 +651,7 @@ public sealed class JobRunner
         var cleanDone = item.CleanStatus == StepStatus.Done;
 
         // 1b. LIMPEZA DESLIGADA NO LOTE (1.0.0-beta.20): a imagem enviada já vem limpa → vai direto para as variações.
-        if (!cleanDone && job.SkipsCleaning && item.ForceClean != true)
+        if (!cleanDone && job.UsesSentImage(item))
         {
             var src = Abs(jobID, item.OriginalFile);
             var rel = $"limpos/{Short(itemID)}-enviado-{Short(Guid.NewGuid())}.png";
@@ -786,7 +787,33 @@ public sealed class JobRunner
         var cleaned = _store.Get(jobID)?.Items.FirstOrDefault(i => i.Id == itemID);
         if (cleaned?.CleanedFile is not string cleanedRel) return;
         var cleanedPath = Abs(jobID, cleanedRel);
-        if (!cleaned.AnalysisDone)
+        // 1.0.0-beta.36: limpeza desligada → nenhuma IA aqui. Só a leitura do próprio computador (sem custo), que avisa se
+        // a marca estiver escrita na imagem e serve de base para a checagem do texto das variações.
+        var sentAsIs = job.UsesSentImage(cleaned);
+        // Texto lido só pelo computador: as variações copiam o texto da própria imagem, porque a leitura pode ter erros.
+        // (Lotes da beta.35 que já tinham plano continuam com o texto final dele.)
+        var localText = sentAsIs && string.IsNullOrEmpty(plan0?.FinalText);
+        if (sentAsIs && !cleaned.AnalysisDone)
+        {
+            var ctx = Context(job, cleaned, "Leitura do computador", LogCategory.Analise, attempts);
+            var ocr = await Task.Run(() => LocalOCR.Text(cleanedPath)) ?? "";
+            if (ct.IsCancellationRequested) return;
+            var leftovers = ForbiddenTerms.Found(ocr, forbidden);
+            var expected = localText ? ocr : plan0?.FinalText ?? ocr;
+            if (ForbiddenTerms.Found(expected, forbidden).Count > 0) expected = ForbiddenTerms.Strip(forbidden, expected);
+            var warning = leftovers.Count == 0 ? null
+                : $"Marca na imagem enviada: {string.Join(", ", leftovers)} (limpeza desligada; as variações foram instruídas a não escrever. Use Refazer na limpeza para limpar esta imagem)";
+            var finalExpected = expected;
+            _store.UpdateItem(jobID, itemID, i =>
+            {
+                i.Transcript = finalExpected.Trimmed().Length == 0 ? null : finalExpected;
+                i.SeenText = null;
+                i.CleanWarning = warning;
+                i.AnalysisDone = true;
+            });
+            if (warning != null) ctx.Log(LogLevel.Warning, warning);
+        }
+        else if (!cleaned.AnalysisDone)
         {
             var ctx = Context(job, cleaned, "Análise", LogCategory.Analise, attempts);
             var ocr = await Task.Run(() => LocalOCR.Text(cleanedPath)) ?? "";
@@ -822,11 +849,8 @@ public sealed class JobRunner
             // Conferência por código: termo proibido lido pela IA ou pelo OCR do computador → refaz sozinho uma vez
             var leftovers = ForbiddenTerms.Found(aiText + "\n" + ocr, forbidden);
 
-            // 1.0.0-beta.20: limpeza desligada pelo usuário → não limpa sozinho; só avisa na revisão
-            var userSkipped = job.SkipsCleaning && cleaned.ForceClean != true;
-
             // 1.0.0-beta.8: a limpeza foi pulada, mas a checagem achou marca → faz a limpeza de verdade
-            if (!userSkipped && cleaned.CleanSkipped == true && (leftovers.Count > 0 || aiWarnings.Count > 0))
+            if (cleaned.CleanSkipped == true && (leftovers.Count > 0 || aiWarnings.Count > 0))
             {
                 var found = (leftovers.Count == 0 ? new List<string>() : new List<string> { "termos: " + string.Join(", ", leftovers) }).Concat(aiWarnings);
                 _store.UpdateItem(jobID, itemID, i =>
@@ -840,7 +864,7 @@ public sealed class JobRunner
                     string.Join("\n", found));
                 return;
             }
-            if (!userSkipped && leftovers.Count > 0 && (cleaned.AutoCleanRedos ?? 0) < AutoRedoLimit)
+            if (leftovers.Count > 0 && (cleaned.AutoCleanRedos ?? 0) < AutoRedoLimit)
             {
                 var note = $"Ainda aparece: {string.Join(", ", leftovers)}. Apague esses termos de TODA a imagem, inclusive do título, das telas e das miniaturas, reescrevendo a frase só o necessário.";
                 _store.UpdateItem(jobID, itemID, i =>
@@ -869,9 +893,7 @@ public sealed class JobRunner
             if (ForbiddenTerms.Found(expected, forbidden).Count > 0) expected = ForbiddenTerms.Strip(forbidden, expected);
 
             var warnings = new List<string>(aiWarnings);
-            if (userSkipped && leftovers.Count > 0)
-                warnings.Add($"Marca na imagem enviada: {string.Join(", ", leftovers)} (limpeza desligada; as variações foram instruídas a não escrever. Use Refazer na limpeza para limpar esta imagem)");
-            else if (leftovers.Count > 0)
+            if (leftovers.Count > 0)
                 warnings.Add($"Termo proibido no limpo mesmo após refazer: {string.Join(", ", leftovers)} (as variações foram instruídas a não escrever)");
             if (changesMissing) warnings.Add($"Alteração de texto não aplicada no limpo (as variações vão aplicar): {textChanges.Trimmed()}");
             if (analysisFailed != null && leftovers.Count == 0) warnings.Add($"Não foi possível conferir a limpeza com a IA: {analysisFailed}");
@@ -900,7 +922,7 @@ public sealed class JobRunner
             return;
         }
         var setup = new VariationSetup(job, ready, folder, reference, Aspect(job.SizeMode, ready.PixelWidth, ready.PixelHeight),
-            plan0?.VariationRules ?? "", forbidden, extra, direction, textChanges, config, rule, attempts);
+            plan0?.VariationRules ?? "", forbidden, extra, direction, textChanges, sentAsIs, localText, config, rule, attempts);
         var pendingVars = ready.Variations.Where(v => v.Status is StepStatus.Pending or StepStatus.Running).ToList();
         var gate = ProviderGate.Image(job.VariationProvider);
         var analysisChain = config.Chain(AIStage.Analysis, job.AnalysisProvider);
@@ -910,13 +932,17 @@ public sealed class JobRunner
             v => GenerateVariation(v, setup, ct),
             // 4. CHECAGEM DO TEXTO — roda junto com as próximas variações, sem ocupar vaga de imagem.
             check => CheckText(jobID, itemID, check.VarID, check.Index, check.File, ready.Transcript, removeItems, forbidden,
-                check.Leftovers, job.VerifyText, analysisChain, config, rule, check.Ctx, ct),
+                check.Leftovers, job.VerifyText, sentAsIs, localText, textChanges, analysisChain, config, rule, check.Ctx, ct),
             ct);
     }
 
-    /// <summary>Tudo que as variações de um criativo têm em comum.</summary>
+    /// <summary>
+    /// Tudo que as variações de um criativo têm em comum. 1.0.0-beta.36:
+    /// - SentAsIs: limpeza desligada → termo proibido na variação só avisa; o app não paga outra imagem sozinho.
+    /// - LocalText: o texto só foi lido pelo computador → a variação copia o texto da imagem de referência.
+    /// </summary>
     private sealed record VariationSetup(Job Job, JobItem Item, string Folder, byte[] Reference, string Aspect, string Rules,
-        List<string> Forbidden, string Extra, string Direction, string TextChanges, ProviderConfig Config, FallbackRule Rule, int Attempts);
+        List<string> Forbidden, string Extra, string Direction, string TextChanges, bool SentAsIs, bool LocalText, ProviderConfig Config, FallbackRule Rule, int Attempts);
 
     /// <summary>Variação pronta, esperando a checagem do texto.</summary>
     private sealed record PendingCheck(Guid VarID, int Index, string File, List<string> Leftovers, RequestContext Ctx);
@@ -951,8 +977,8 @@ public sealed class JobRunner
 
             while (true)
             {
-                var prompt = Prompts.Variation(axis, s.Item.Transcript, s.Extra, s.Direction, s.TextChanges, s.Forbidden, s.Rules,
-                    JoinNotes(v.RedoNote, autoNote));
+                var prompt = Prompts.Variation(axis, s.LocalText ? null : s.Item.Transcript, s.Extra, s.Direction, s.TextChanges,
+                    s.Forbidden, s.Rules, JoinNotes(v.RedoNote, autoNote), textFromReference: s.LocalText);
                 var (result, usedModel) = await WithFallback(chain, s.Config, s.Rule, ctx,
                     async provider => ValidImage(await provider.EditImage(s.Reference, prompt, s.Aspect, ct)), ct,
                     imageOp: true, @explicit: v.ProviderOverride != null);
@@ -971,7 +997,7 @@ public sealed class JobRunner
                 var target = o;
                 var ocr = await Task.Run(() => LocalOCR.Text(target)) ?? "";
                 ocrLeftovers = ForbiddenTerms.Found(ocr, s.Forbidden);
-                if (ocrLeftovers.Count == 0 || redosUsed >= AutoRedoLimit || ct.IsCancellationRequested) break;
+                if (s.SentAsIs || ocrLeftovers.Count == 0 || redosUsed >= AutoRedoLimit || ct.IsCancellationRequested) break;
                 redosUsed += 1;
                 var redos = redosUsed;
                 _store.UpdateVariation(jobID, itemID, varID, x => x.AutoRedos = redos);
@@ -1022,7 +1048,8 @@ public sealed class JobRunner
     /// É auxiliar: falha aqui não derruba a variação.
     /// </summary>
     private async Task CheckText(Guid jobID, Guid itemID, Guid varID, int index, string file, string? transcript, List<string> removeItems,
-        List<string> forbidden, List<string> ocrLeftovers, bool verify, List<ModelChoice> analysisChain, ProviderConfig config,
+        List<string> forbidden, List<string> ocrLeftovers, bool verify, bool sentAsIs, bool localText, string textChanges,
+        List<ModelChoice> analysisChain, ProviderConfig config,
         FallbackRule rule, RequestContext ctx, CancellationToken ct)
     {
         var checkCtx = ctx with
@@ -1034,14 +1061,15 @@ public sealed class JobRunner
         };
         var warnings = new List<string>();
         if (ocrLeftovers.Count > 0) warnings.Add("Termo proibido: " + string.Join(", ", ocrLeftovers));
-        if (verify && (!string.IsNullOrEmpty(transcript) || forbidden.Count > 0))
+        // 1.0.0-beta.36: com a limpeza desligada, a IA não é chamada só para procurar marca (sem texto, não há o que conferir)
+        if (verify && (!string.IsNullOrEmpty(transcript) || (!sentAsIs && forbidden.Count > 0)))
         {
             var jpeg = await Task.Run(() => ImageTools.UploadJpeg(file));
             if (jpeg != null)
             {
                 try
                 {
-                    var prompt = Prompts.TextCheck(transcript ?? "(no text)", removeItems, forbidden);
+                    var prompt = Prompts.TextCheck(transcript ?? "(no text)", removeItems, forbidden, localText, localText ? textChanges : "");
                     var (raw, _) = await WithFallback(analysisChain, config, rule, checkCtx, p => p.Analyze(jpeg, prompt, ct), ct, quickSwitch: true);
                     _store.Update(jobID, j => j.CostUSD += _settings.PriceAnalysis);
                     var obj = JsonExtract.Object(raw) ?? new System.Text.Json.Nodes.JsonObject();
@@ -1078,14 +1106,17 @@ public sealed class JobRunner
     public static List<ProviderKind> RequiredProviders(Job job)
     {
         if (job.IsCleanOnly) return new() { job.CleanProvider, job.AnalysisProvider };
-        if (job.SkipsCleaning) return new() { job.VariationProvider, job.AnalysisProvider };
+        // 1.0.0-beta.36: limpeza desligada → a IA das checagens só entra para conferir o texto das variações
+        if (job.SkipsCleaning)
+            return job.VerifyText ? new() { job.VariationProvider, job.AnalysisProvider } : new() { job.VariationProvider };
         return new() { job.CleanProvider, job.VariationProvider, job.AnalysisProvider };
     }
 
     public static string ProviderSummary(Job job)
     {
         if (job.IsCleanOnly) return $"limpeza: {job.CleanProvider.Label()} · análise: {job.AnalysisProvider.Label()}";
-        if (job.SkipsCleaning) return $"variações: {job.VariationProvider.Label()} · análise: {job.AnalysisProvider.Label()}";
+        if (job.SkipsCleaning)
+            return $"variações: {job.VariationProvider.Label()} · checagem do texto: {(job.VerifyText ? job.AnalysisProvider.Label() : "desligada")}";
         return $"limpeza: {job.CleanProvider.Label()} · variações: {job.VariationProvider.Label()} · análise: {job.AnalysisProvider.Label()}";
     }
 

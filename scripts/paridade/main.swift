@@ -30,6 +30,12 @@ for keep in [false, true] {
     put("prompts.variation.changes.\(k)", Prompts.variation(axis: axis, transcript: nil, extra: "", textChanges: "Incluir \"Y\"", redoNote: nil))
     put("prompts.variation.semtexto.\(k)", Prompts.variation(axis: axis, transcript: "", extra: "", redoNote: nil))
     put("prompts.textCheck.\(k)", Prompts.textCheck(expected: "GANHE GIROS", removeItems: ["Logo"], forbidden: ["AVIATOR"]))
+    // 1.0.0-beta.36: limpeza desligada (texto copiado da imagem; checagem com a leitura do computador)
+    put("prompts.variation.referencia.\(k)", Prompts.variation(axis: axis, transcript: nil, extra: "", forbidden: ["AVIATOR"],
+                                                               textFromReference: true, redoNote: nil))
+    put("prompts.textCheck.ocr.\(k)", Prompts.textCheck(expected: "GANHE GIROS", removeItems: ["Logo"], fromOCR: true))
+    put("prompts.textCheck.ocr.changes.\(k)", Prompts.textCheck(expected: "GANHE GIROS", removeItems: ["Logo"], forbidden: ["AVIATOR"],
+                                                                fromOCR: true, textChanges: " Trocar A por B "))
     put("prompts.neutral.\(k)", Prompts.neutral("PROMPT"))
     let ins = BatchInstructions(raw: " tirar aviator ", removeItems: ["Palavra \"Aviator\""], textChanges: "Trocar A por B", direction: "noite")
     put("planner.prompt.\(k)", CreativePlanner.prompt(removeItems: ["Logo", "@x"], extra: " fixo ", instructions: ins))
@@ -46,6 +52,23 @@ put("forbidden.fallback", ForbiddenTerms.fallback(from: ["Nome da empresa (escri
 put("forbidden.found", ForbiddenTerms.found(in: "Jogue AVI ATOR agora! fera", terms: ["Aviator", "Ferramenta", "fera"]).joined(separator: "|"))
 put("forbidden.strip", ForbiddenTerms.strip(["AVIATOR"], from: "GOSTA DE AVIATOR ?\nAVIATOR\nJOGUE  JÁ"))
 put("forbidden.normalize", ForbiddenTerms.normalize("Ação — ＡＢＣ @Marca.com!"))
+
+// 1.0.0-beta.36: custo estimado e IAs obrigatórias com a limpeza ligada e desligada
+MainActor.assumeIsolated {
+    let settings = AppSettings()
+    for cleaning in [true, false] {
+        for verify in [true, false] {
+            let k = "\(cleaning ? "limpeza" : "semlimpeza").\(verify ? "checagem" : "semchecagem")"
+            let e = CostEstimator.estimate(items: 3, variations: 4, clean: .openai, variation: .gemini, verifyText: verify,
+                                           settings: settings, cleaning: cleaning)
+            put("custo.\(k)", "\(e.imageCalls);\(e.analysisCalls);\(e.planningCalls);" + String(format: "%.4f", e.usd))
+            let job = Job(name: "x", client: ClientProfile.cleanLogo, inputFolder: "", cleanProvider: .openai, variationProvider: .gemini,
+                          analysisProvider: .openai, variationsPerItem: 4, sizeMode: .original, format: .jpg, verifyText: verify,
+                          items: [], skipCleaning: cleaning ? nil : true)
+            put("ias.\(k)", JobRunner.requiredProviders(job).map(\.rawValue).joined(separator: ","))
+        }
+    }
+}
 
 // 1.0.0-beta.31: tutorial da aba Como usar
 put("guia", HelpGuide.plainText)
