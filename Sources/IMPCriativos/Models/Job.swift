@@ -207,6 +207,10 @@ struct Job: Codable, Identifiable, Hashable {
     var isCleanOnly: Bool { cleanOnly ?? false }
     var skipsCleaning: Bool { !isCleanOnly && (skipCleaning ?? false) }
 
+    /// 1.0.0-beta.36: limpeza desligada → a imagem enviada vai direto para as variações, sem nenhuma chamada de IA antes
+    /// (nem planejamento, nem análise). "Refazer" na limpeza (`forceClean`) volta ao caminho completo só naquela imagem.
+    func usesSentImage(_ item: JobItem) -> Bool { skipsCleaning && item.forceClean != true }
+
     /// "teste de eixos", "só limpeza", "sem limpeza"… para cabeçalhos e registro.
     var modeLabel: String {
         if isCleanOnly { return "só limpeza" }

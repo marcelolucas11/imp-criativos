@@ -31,6 +31,7 @@ enum HelpGuide {
                   steps: [
                       "Arraste as imagens ou uma pasta para a área pontilhada, ou clique em Anexar.",
                       "Escolha o conjunto em Prompts de variação e quantas variações quer por criativo.",
+                      "Se as imagens já estiverem limpas, desligue Limpar logo e nome antes das variações. Nada é gasto antes das variações.",
                       "Se quiser algo só para este lote, escreva em Instruções, clique em Interpretar e confira como o app entendeu.",
                       "Escolha o tamanho e o formato de saída.",
                       "Confira o custo estimado na barra de baixo e clique em Iniciar lote.",

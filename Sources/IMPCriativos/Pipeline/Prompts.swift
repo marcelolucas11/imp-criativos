@@ -131,7 +131,7 @@ enum Prompts {
     /// 1.0.0-beta.14: a referência é o briefing de conteúdo (assunto, texto, tema, oferta), não o molde de layout.
     /// Cada eixo é uma direção de arte completa; as regras de coerência do nicho valem para todos.
     static func variation(axis: VariationAxis, transcript: String?, extra: String, direction: String = "", textChanges: String = "",
-                          forbidden: [String] = [], rules: String = "", redoNote: String?) -> String {
+                          forbidden: [String] = [], rules: String = "", textFromReference: Bool = false, redoNote: String?) -> String {
         var p = """
         \(Niche.promptContext)
 
@@ -179,6 +179,17 @@ enum Prompts {
             Write any new words exactly as quoted, with correct accents:
             \(textChanges.trimmed)
             """
+        } else if textFromReference {
+            // 1.0.0-beta.36: limpeza desligada → ninguém transcreveu o texto; a IA da variação copia o da própria imagem
+            p += """
+
+
+            The image must contain the same text as the reference image, in Brazilian Portuguese. Read it carefully and \
+            copy every word, number, amount, accent and punctuation mark exactly. You may reposition and restyle it, but \
+            never rewrite, translate, shorten or misspell it, and do not add other text. Leave out only what these \
+            instructions tell you to remove; if that breaks a line, rewrite only that line, as little as possible, so it \
+            still reads naturally. If the reference has no text, do not add any.
+            """
         } else {
             p += "\n\nThe reference has no text. Do not add any text."
         }
@@ -195,16 +206,34 @@ enum Prompts {
         return p
     }
 
-    static func textCheck(expected: String, removeItems: [String], forbidden: [String] = []) -> String {
+    /// 1.0.0-beta.36: `fromOCR` = limpeza desligada; o texto esperado é a leitura do computador, que pode ter erros.
+    static func textCheck(expected: String, removeItems: [String], forbidden: [String] = [],
+                          fromOCR: Bool = false, textChanges: String = "") -> String {
         var items = removeItems.map { "- \($0)" }
         items += forbidden.map { "- the word/term \"\($0)\" written anywhere (headlines, screens, thumbnails, logos)" }
         let list = items.joined(separator: "\n")
+        var note = ""
+        if fromOCR {
+            note = """
+
+
+            The EXPECTED text was read automatically (OCR) from the original creative and may have misread, missing or \
+            out-of-order characters. Ignore differences that are clearly reading errors; report only real changes in \
+            words, numbers or amounts.
+            """
+            if !Niche.keepNotices {
+                note += " Age and responsible-gambling notices were removed on purpose: do not report them."
+            }
+            if !textChanges.trimmed.isEmpty {
+                note += "\nThe user asked for these text changes (Brazilian Portuguese), so they are expected:\n\(textChanges.trimmed)"
+            }
+        }
         return """
         \(Niche.promptContext)
         Compare the text visible in this image with the EXPECTED text below. Ignore line breaks, position, style and \
         capitalization differences. Report spelling mistakes, missing words, extra words or wrong numbers.
         Also check whether any of these brand elements appear:
-        \(list)
+        \(list)\(note)
 
         EXPECTED TEXT:
         <<<

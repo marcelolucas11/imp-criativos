@@ -88,10 +88,13 @@ struct NewJobView: View {
     /// O lote passa pela limpeza? (Sempre no módulo "Limpar logo"; no lote normal, a menos que seja desligada.)
     private var cleaning: Bool { cleanOnly || !draft.skipClean }
 
+    /// 1.0.0-beta.36: com a limpeza desligada, a IA das checagens só é usada para conferir o texto das variações.
+    private var usesAnalysis: Bool { cleaning || draft.verifyText }
+
     /// IAs que este lote vai usar (a chave delas é obrigatória).
     private var usedProviders: [ProviderKind] {
         if cleanOnly { return [cleanProvider, analysisProvider] }
-        return (cleaning ? [cleanProvider] : []) + [variationProvider, analysisProvider]
+        return (cleaning ? [cleanProvider] : []) + [variationProvider] + (usesAnalysis ? [analysisProvider] : [])
     }
 
     private var missingKey: ProviderKind? {
@@ -243,7 +246,7 @@ struct NewJobView: View {
                 Divider()
                 FieldRow(title: "Limpar logo e nome antes das variações",
                          help: draft.skipClean
-                             ? "Desligado: as imagens já vêm limpas e vão direto para as variações, sem custo de limpeza. Se a checagem achar marca, só avisa na revisão."
+                             ? "Desligado: as imagens já vêm limpas e vão direto para as variações. Nenhuma IA é usada antes delas, então nada é gasto com limpeza. Se ainda houver marca escrita, o app só avisa na revisão."
                              : "Ligado: tira o logo e os dados da empresa antes de criar as variações.") {
                     Toggle("Limpar logo e nome antes das variações", isOn: Binding(get: { !draft.skipClean }, set: { draft.skipClean = !$0 }))
                         .toggleStyle(.switch)
@@ -293,7 +296,7 @@ struct NewJobView: View {
     private var advanced: some View {
         AdvancedCard(title: "Opções avançadas",
                      summary: cleanOnly ? "Limpeza: \(cleanAI.model) · Checagem: \(analysisAI.model)"
-                                        : "Variações: \(variationAI.model) · Limpeza: \(cleaning ? cleanAI.model : "desligada") · Checagem: \(analysisAI.model)") {
+                                        : "Variações: \(variationAI.model) · Limpeza: \(cleaning ? cleanAI.model : "desligada") · Checagem: \(usesAnalysis ? analysisAI.model : "desligada")") {
             VStack(alignment: .leading, spacing: 14) {
                 if cleaning {
                     FieldRow(title: "IA da limpeza") {
@@ -305,8 +308,10 @@ struct NewJobView: View {
                         ModelMenu(role: .image, selection: variationAI) { if let c = $0 { draft.variationAI = c } }
                     }
                 }
-                FieldRow(title: "IA das checagens") {
-                    ModelMenu(role: .text, selection: analysisAI) { if let c = $0 { draft.analysisAI = c } }
+                if usesAnalysis {
+                    FieldRow(title: "IA das checagens") {
+                        ModelMenu(role: .text, selection: analysisAI) { if let c = $0 { draft.analysisAI = c } }
+                    }
                 }
                 if !cleanOnly {
                     FieldRow(title: "Conferir o texto de cada variação", help: "Avisa na revisão quando o texto sai diferente do original.") {
@@ -325,7 +330,7 @@ struct NewJobView: View {
                         Text(estimate.usd.usd).font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
                         Text(files.isEmpty ? "custo estimado" : "custo estimado · \(timeLabel)").font(.callout).foregroundStyle(.secondary)
                     }
-                    Text("\(estimate.imageCalls) imagens geradas · \(estimate.analysisCalls) checagens" + (settings.planningEnabled ? " · \(files.count) planejamentos" : ""))
+                    Text("\(estimate.imageCalls) imagens geradas · \(estimate.analysisCalls) checagens" + (cleaning && settings.planningEnabled ? " · \(estimate.planningCalls) planejamentos" : ""))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .help("Estimativa com a tabela de preços de Configurações → IA e chaves. O custo real é cobrado pelo Google ou pela OpenAI na sua conta.")
@@ -389,7 +394,7 @@ struct NewJobView: View {
                 info.append(axisTest ? "teste de eixos: \(job.variationsPerItem) eixos por criativo" : "\(draft.variations) variações")
                 info.append("checagem de texto: \(draft.verifyText ? "sim" : "não")")
             }
-            info.append(cleaning ? "limpeza ligada" : "limpeza desligada (imagens já limpas)")
+            info.append(cleaning ? "limpeza ligada" : "limpeza desligada (nenhuma IA antes das variações)")
             info.append("\(sizeMode.label) \(draft.format.label)")
             var details = info.joined(separator: " · ")
             if let ins = job.instructions { details += "\nInstruções: \(ins.raw)\n\(ins.summary)" }
@@ -400,7 +405,7 @@ struct NewJobView: View {
                 if let c = draft.variationAI { settings.adoptForBatch(c, for: .variation) }
                 if let f = draft.metaFormat { settings.defaultFormat = f }
             }
-            if let c = draft.analysisAI { settings.adoptForBatch(c, for: .analysis) }
+            if usesAnalysis, let c = draft.analysisAI { settings.adoptForBatch(c, for: .analysis) }
             runner.start(job.id)
             // limpa o formulário para o próximo lote
             draft.files = []

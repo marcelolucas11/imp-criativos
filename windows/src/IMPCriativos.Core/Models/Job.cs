@@ -269,6 +269,12 @@ public sealed class Job
     [JsonIgnore] public bool IsCleanOnly => CleanOnly ?? false;
     [JsonIgnore] public bool SkipsCleaning => !IsCleanOnly && (SkipCleaning ?? false);
 
+    /// <summary>
+    /// 1.0.0-beta.36: limpeza desligada → a imagem enviada vai direto para as variações, sem nenhuma chamada de IA antes
+    /// (nem planejamento, nem análise). "Refazer" na limpeza (<c>ForceClean</c>) volta ao caminho completo só naquela imagem.
+    /// </summary>
+    public bool UsesSentImage(JobItem item) => SkipsCleaning && item.ForceClean != true;
+
     /// <summary>"teste de eixos", "só limpeza", "sem limpeza"… para cabeçalhos e registro.</summary>
     [JsonIgnore]
     public string ModeLabel

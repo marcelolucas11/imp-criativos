@@ -81,18 +81,20 @@ public static class Exporter
 
 public static class CostEstimator
 {
-    public sealed record Estimate(int ImageCalls, int AnalysisCalls, double Usd);
+    /// <summary>1.0.0-beta.36: PlanningCalls é zero com o planejamento ou a limpeza desligados.</summary>
+    public sealed record Estimate(int ImageCalls, int AnalysisCalls, int PlanningCalls, double Usd);
 
     public static Estimate Calculate(int items, int variations, ProviderKind clean, ProviderKind variation, bool verifyText,
         AppSettings settings, bool cleaning = true)
     {
         // 1.0.0-beta.20: com a limpeza desligada no lote, a imagem enviada é usada como está (sem custo de limpeza)
+        // 1.0.0-beta.36: e nada é gasto antes das variações (sem planejamento e sem análise)
         var cleanCost = cleaning ? items * settings.ImagePrice(clean) : 0;
         var varCost = items * variations * settings.ImagePrice(variation);
-        var analysis = items + (verifyText ? items * variations : 0);
-        var planning = settings.PlanningEnabled ? items * settings.PricePlanning : 0;
-        var total = cleanCost + varCost + analysis * settings.PriceAnalysis + planning;
-        return new Estimate(items * ((cleaning ? 1 : 0) + variations), analysis, total);
+        var analysis = (cleaning ? items : 0) + (verifyText ? items * variations : 0);
+        var planning = cleaning && settings.PlanningEnabled ? items : 0;
+        var total = cleanCost + varCost + analysis * settings.PriceAnalysis + planning * settings.PricePlanning;
+        return new Estimate(items * ((cleaning ? 1 : 0) + variations), analysis, planning, total);
     }
 
     /// <summary>
@@ -106,7 +108,8 @@ public static class CostEstimator
         var lat = Math.Max(10, secondsPerImage ?? 45);
         double @base = Math.Max(1, settings.MaxImageRequests);
         var top = settings.FastMode ? Math.Max(settings.MaxImageRequests, settings.FastImageCeiling) : @base;
-        var prelude = (settings.PlanningEnabled ? 40 : 0) + (cleaning ? lat : 0) + 15;
+        // 1.0.0-beta.36: limpeza desligada → só a leitura do computador antes das variações
+        var prelude = cleaning ? (settings.PlanningEnabled ? 40 : 0) + lat + 15 : 2;
         var rounds = Math.Ceiling((double)items / Math.Max(1, settings.MaxConcurrent));
         double images = items * variations;
         // 1.0.0-beta.20: só limpeza — o tempo é o das rodadas de limpeza (os criativos rodam em paralelo)

@@ -31,9 +31,16 @@ Pasta de criativos
 - **Limpar logo** (`SidebarItem.cleanOnly` → `NewJobView(cleanOnly: true)`; `Job.cleanOnly`): o lote roda só [0]–[2]
   (planejamento, limpeza, análise com refação automática) e para; `JobItem.variations` fica vazio. Exporta como
   `cliente_criativo_limpo`, no tamanho original (padrão) ou 4:5 / 9:16. Chaves exigidas: limpeza e análise.
-- **Limpeza desligada** (`Job.skipCleaning`, chave no Novo lote): [1] vira cópia da imagem enviada (`cleanSkipped`,
-  sem custo). A análise continua, mas **não** limpa sozinha: marca encontrada vira só alerta na revisão.
-  "Refazer" na limpeza de uma imagem (`forceClean`) limpa de verdade aquela imagem. Chaves exigidas: variações e análise.
+- **Limpeza desligada** (`Job.skipCleaning`, chave no Novo lote; regra em `Job.usesSentImage`): [1] vira cópia da imagem
+  enviada (`cleanSkipped`). Desde a beta.36, **nenhuma IA é chamada antes das variações**: [0] e [2] não rodam. No lugar
+  da análise, só a leitura local (Vision / Windows.Media.Ocr), que avisa se a marca estiver escrita na imagem.
+  - A variação recebe a ordem de copiar o texto da própria imagem (`Prompts.variation(textFromReference:)`), porque a
+    leitura local pode ter erros. Alterações de texto e direção do lote continuam valendo.
+  - Termo proibido numa variação só gera alerta; o app não refaz a imagem sozinho.
+  - [4] continua com a sua chave ("Conferir o texto de cada variação") e compara com a leitura local (`fromOCR`).
+  - "Refazer" na limpeza de uma imagem (`forceClean`) volta ao caminho completo, com planejamento e análise, só nela.
+  - Chaves exigidas: variações e, com a checagem do texto ligada, análise.
+  - `LimpezaDesligadaTests` roda lotes com uma IA de mentira e conta as chamadas.
 
 ## Editor de vídeo — beta.32
 
