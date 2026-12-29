@@ -13,6 +13,7 @@ Mac e Windows. Antes, o Camuflador só gravava em 9:16.
 - **Pasta do lote:** ganha o formato no fim do nome (`stories_data_hora_4x5`, `_1x1` ou `_original`). Em 9:16, o nome não muda.
 - Na seção Saída, a escolha entre JPEG e PNG agora se chama **Tipo de arquivo**.
 - No Original, o lote roda 2 imagens por vez (nos outros, 4), porque as imagens podem ser bem maiores.
+- **Mac, correção:** ao ampliar uma imagem, a última fileira de pixels das bordas saía um pouco mais escura. Agora sai na cor certa.
 
 ## [1.0.0-beta.36] — 2026-12-29
 

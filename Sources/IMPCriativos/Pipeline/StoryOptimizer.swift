@@ -116,9 +116,9 @@ enum StoryOptimizer {
         case _ where options.size == .original:
             out = img.cropped(to: frame)
         case .cover:
-            out = centered(lanczos(img, coverScale), in: frame).cropped(to: frame)
+            out = framed(img, coverScale, in: frame).cropped(to: frame)
         case .blurFit:
-            let fg = centered(lanczos(img, fitScale), in: frame)
+            let fg = framed(img, fitScale, in: frame)
             // cópia ampliada (um pouco além do necessário, para esconder as bordas do desfoque), desfocada e levemente escurecida
             let back = centered(lanczos(img, coverScale * 1.08), in: frame)
                 .clampedToExtent()
@@ -127,7 +127,7 @@ enum StoryOptimizer {
                 .cropped(to: frame)
             out = fg.composited(over: back).cropped(to: frame)
         case .solid:
-            let fg = centered(lanczos(img, fitScale), in: frame)
+            let fg = framed(img, fitScale, in: frame)
             out = fg.composited(over: CIImage(color: bg).cropped(to: frame)).cropped(to: frame)
         }
 
@@ -505,6 +505,18 @@ enum StoryOptimizer {
         f.scale = Float(scale)
         f.aspectRatio = 1
         return f.outputImage ?? img.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    }
+
+    /// Redimensiona a imagem (com origem em 0,0) e centraliza no quadro. beta.37: a borda é repetida antes de redimensionar;
+    /// sem isso o Lanczos mistura a última fileira de pixels com o vazio em volta, e ela saía mais escura.
+    private static func framed(_ img: CIImage, _ scale: CGFloat, in frame: CGRect) -> CIImage {
+        let w = (img.extent.width * scale).rounded(), h = (img.extent.height * scale).rounded()
+        let rect = CGRect(x: ((frame.width - w) / 2).rounded(), y: ((frame.height - h) / 2).rounded(), width: w, height: h)
+        let pad = max(8, (4 / scale).rounded(.up))
+        let padded = img.clampedToExtent().cropped(to: img.extent.insetBy(dx: -pad, dy: -pad))
+        return lanczos(padded, scale)
+            .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
+            .cropped(to: rect)
     }
 
     /// Centraliza no quadro com deslocamento inteiro (não borra os pixels).
