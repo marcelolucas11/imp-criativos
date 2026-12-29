@@ -55,6 +55,18 @@ enum ScreenshotTour {
         scrollToEnd(window)
         await shot(window, "07-camuflador-fim", folder)
 
+        // beta.37: os outros formatos de saída
+        for size in [StorySize.feed, .original] {
+            batch.options.size = size
+            await pause(0.5)
+            for _ in 0..<40 where batch.previewLoading { await pause(0.5) }
+            model.selection = .home
+            await pause(0.3)
+            model.selection = .storyOptimizer
+            await shot(window, "07-camuflador-\(size.rawValue)", folder)
+        }
+        batch.options.size = .story
+
         await video(window, model, images, folder)
 
         if let job = model.jobs.jobs.first {

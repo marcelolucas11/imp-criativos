@@ -1,5 +1,5 @@
 # 1.0.0-beta.27: teste de fumaça do app publicado. Abre cada tela com dados de exemplo (pasta própria, não usa a sua),
-# salva capturas PNG, roda o Otimizador em 3 imagens e confere 1080×1920, sem EXIF/GPS/XMP e mesma semente = mesmo arquivo.
+# salva capturas PNG, roda o Camuflador em 3 imagens nos quatro formatos de saída e confere o tamanho, sem EXIF/GPS/XMP e mesma semente = mesmo arquivo.
 # Saída: windows/artifacts/smoke (capturas/ e resultado.txt). Uso: pwsh windows/build/smoke.ps1
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '../..')

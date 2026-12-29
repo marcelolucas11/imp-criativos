@@ -363,6 +363,18 @@ do {
     fatalError("paridade do Editor de vídeo: \(error)")
 }
 
+// 1.0.0-beta.37: formato de saída do Camuflador (textos, tamanhos e final da pasta)
+for size in StorySize.allCases {
+    let sizes: [String] = [(1080, 1350), (1920, 1080), (333, 517), (0, 0)].map { (w: Int, h: Int) -> String in
+        let r = size.pixels(sourceWidth: w, sourceHeight: h)
+        return "\(r.width)x\(r.height)"
+    }
+    put("camuflador.formato.\(size.rawValue)", lines([size.label, size.hint, size.folderSuffix, sizes.joined(separator: " ")]))
+}
+put("camuflador.enquadramento", lines(StoryFit.allCases.map { "\($0.label): \($0.hint)" }))
+put("camuflador.textos", lines([StoryIntensity.offHint, StoryIntensity.zoomHint, StoryIntensity.zoomOffCustomNote,
+                                StoryIntensity.cleanMetadataOnHint, StoryIntensity.cleanMetadataOffHint]))
+
 // sorteio do Camuflador
 var cases: [(String, StoryOptions)] = []
 for i in StoryIntensity.allCases {

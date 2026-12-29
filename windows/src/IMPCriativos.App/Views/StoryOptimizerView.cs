@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using IMPCriativos.App.Services;
 using IMPCriativos.App.UI;
@@ -28,7 +29,7 @@ public sealed class StoryOptimizerView : Page
     }
 
     /// <summary>O que muda o desenho dos controles (os sliders não entram, para não perder o arrasto).</summary>
-    private static string Structure(StoryOptions o) => string.Join("|", o.Fit, o.SolidColor, o.Intensity, o.LinesEnabled, o.LineStyle,
+    private static string Structure(StoryOptions o) => string.Join("|", o.Size, o.Fit, o.SolidColor, o.Intensity, o.LinesEnabled, o.LineStyle,
         o.LineDirection, o.TexturePreset, o.Format, o.Versions, o.Naming, o.Mirror, o.Custom.Geometry, o.Custom.Perspective, o.Custom.Photometric,
         o.Custom.Temperature, o.Custom.Noise, o.Custom.Diagonal, o.Custom.ChromaticShift, o.Custom.ChromaticMaxPixels, o.Custom.FilmGrain,
         o.Custom.Vignette, o.Custom.Detail, o.Custom.JpegVariation, o.CustomTexture.Jitter, o.CustomTexture.Aberration, o.CustomTexture.Bloom,
@@ -47,7 +48,7 @@ public sealed class StoryOptimizerView : Page
         U.Detach(_files, _notice, _preview, _run);
         var root = new StackPanel();
         U.Add(root, U.Header("Camuflador",
-            $"Até {StoryBatch.MaxItems} imagens por vez em 1080×1920 (Stories 9:16), com variações, linhas e texturas. Roda no computador, sem internet, sem IA e sem custo."), 0);
+            $"Até {StoryBatch.MaxItems} imagens por vez em 9:16, 4:5, 1:1 ou no tamanho original, com variações, linhas e texturas. Roda no computador, sem internet, sem IA e sem custo."), 0);
         U.Add(root, _files, 18);
         U.Add(root, _notice, 10);
         var grid = new Grid();
@@ -180,13 +181,18 @@ public sealed class StoryOptimizerView : Page
     {
         var s = new StackPanel();
 
-        // Enquadramento
+        // Formato e enquadramento. beta.37: 9:16, 4:5, 1:1 ou o tamanho de cada imagem (no Original não há quadro para preencher)
         var fit = new List<UIElement?>
         {
-            Kit.Stacked("Modo", U.Segmented(StoryLabels.Fits, o.Fit, f => f.Label(), v => Edit(x => x.Fit = v))),
-            U.Caption(o.Fit.Hint()),
+            Kit.Stacked("Formato de saída", U.Segmented(StoryLabels.Sizes, o.Size, z => z.Label(), v => Edit(x => x.Size = v))),
+            U.Caption(o.Size.Hint()),
         };
-        if (o.Fit == StoryFit.Solid)
+        if (o.Size != StorySize.Original)
+        {
+            fit.Add(Kit.Stacked("Modo", U.Segmented(StoryLabels.Fits, o.Fit, f => f.Label(), v => Edit(x => x.Fit = v))));
+            fit.Add(U.Caption(o.Fit.Hint()));
+        }
+        if (o.Size != StorySize.Original && o.Fit == StoryFit.Solid)
         {
             fit.Add(U.Labeled("Cor de fundo", U.Combo(StoryLabels.SolidColors, o.SolidColor, c => c.Label(), v => Edit(x => x.SolidColor = v), 200), 120));
             if (o.SolidColor == StorySolidColor.Custom)
@@ -210,7 +216,7 @@ public sealed class StoryOptimizerView : Page
                 fit.Add(U.Labeled("Cor", U.H(8, swatch, pick), 120));
             }
         }
-        U.Add(s, U.Section("Enquadramento 9:16", fit.ToArray()), 0);
+        U.Add(s, U.Section("Formato e enquadramento", fit.ToArray()), 0);
 
         // Variações sutis
         var vars = new List<UIElement?>
@@ -263,7 +269,7 @@ public sealed class StoryOptimizerView : Page
         // Saída
         var outRows = new List<UIElement?>
         {
-            Kit.Stacked("Formato", U.Segmented(StoryLabels.Formats, o.Format, f => f.Label(), v => Edit(x => x.Format = v))),
+            Kit.Stacked("Tipo de arquivo", U.Segmented(StoryLabels.Formats, o.Format, f => f.Label(), v => Edit(x => x.Format = v))),
             U.Caption(StoryOptions.FormatHint(o)),
             U.Labeled("Versões por imagem", U.H(8,
                 U.Btn("−", () => Edit(x => x.VersionsPerImage = Math.Max(StoryOptions.VersionsMin, x.Versions - 1)), enabled: o.Versions > StoryOptions.VersionsMin),
@@ -411,14 +417,14 @@ public sealed class StoryOptimizerView : Page
                 if (o.LineStyle == StoryLineStyle.Tone)
                 {
                     yield return SliderRow("Ângulo", l.Angle, StoryTexture.AngleRange, 1, "{0:0}°", (x, v) => { var c = x.CustomLines; c.Angle = v; x.CustomLines = c; });
-                    yield return U.Caption("Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).");
+                    yield return U.Caption("Medidas em pixels da imagem de saída. Espaçamento é a distância de uma linha à próxima, e a espessura é o miolo escuro (a borda é suave). Ângulo a partir da horizontal: 45° é a diagonal exata, mais alto deixa as linhas mais em pé (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% quase imperceptível, 50% visível (±20% de brilho), 100% forte (±35%).");
                 }
                 else
                 {
                     yield return Kit.Stacked("Mistura", U.Segmented(StoryLabels.Blends, l.Blend, b => b.Label(), v => Edit(x => { var c = x.CustomLines; c.Blend = v; x.CustomLines = c; })));
                     yield return U.Caption("Hard-light: a faixa escura puxa para o preto e o realce para o branco com a mesma força em qualquer cor. É o mais contrastado: aparece até sobre texto branco e fundo preto.");
                     yield return U.Caption("Overlay: depende do tom de baixo. Nas áreas escuras o realce quase some, e nas claras a faixa escura fica mais leve. Fica mais integrado à imagem e menos marcado.");
-                    yield return U.Caption("Medidas em pixels da saída 1080×1920, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");
+                    yield return U.Caption("Medidas em pixels da imagem de saída, na horizontal, sempre a 45° e pixel exato. A espessura nunca passa do espaçamento menos 2 px. Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 10–25% sutil, 50% bem marcado, 80–100% forte.");
                 }
             }
             yield return U.Divider();
@@ -452,7 +458,7 @@ public sealed class StoryOptimizerView : Page
     }
 
     /// <summary>beta.28: legenda do Personalizado das Listras suaves (igual à do Mac).</summary>
-    public const string StripeCaption = "Medidas em pixels da saída 1080×1920. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px, 1,1% da largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%).";
+    public const string StripeCaption = "Medidas em pixels da imagem de saída. Espaçamento é a distância de uma listra clara até a próxima (a referência tem 12 px em 1080 px de largura); com a irregularidade, cada listra sai um pouco mais larga ou mais estreita que isso. Ângulo a partir da horizontal: 55° é o da referência (cada imagem sorteia ±3°). Irregularidade: é a parte das linhas que falha (30% = cerca de 30% dos trechos somem). O app sorteia onde ficam as falhas, a força e a posição de cada linha, e o desenho muda em cada imagem e em cada versão. Intensidade: 35% sutil (±5,6% de brilho), 60% igual à referência (±9,6%), 85% forte (±13,6%).";
 
     /// <summary>Resumo das texturas do preset em uma linha.</summary>
     public static string Describe(StoryTexture t)
@@ -511,8 +517,11 @@ public sealed class StoryOptimizerView : Page
         U.Add(s, inspect, 10);
         if (item != null)
         {
-            U.Add(s, U.H(10, Pane("Antes", U.FromSkia(B.PreviewBefore)),
-                Pane("Depois · 1080×1920", B.PreviewAfter is byte[] a ? U.FromRgbx(a, StoryOptimizer.Width, StoryOptimizer.Height) : null)), 10);
+            var after = B.PreviewAfter;
+            var panes = U.H(10, Pane("Antes", U.FromSkia(B.PreviewBefore)),
+                Pane(after != null ? $"Depois · {after.Width}×{after.Height}" : "Depois", after != null ? U.FromStory(after) : null));
+            foreach (FrameworkElement pane in panes.Children) pane.VerticalAlignment = VerticalAlignment.Top;
+            U.Add(s, panes, 10);
             var name = U.Caption(item.FileName);
             name.TextTrimming = TextTrimming.CharacterEllipsis;
             name.TextWrapping = TextWrapping.NoWrap;
@@ -538,7 +547,9 @@ public sealed class StoryOptimizerView : Page
 
     private static UIElement Pane(string title, ImageSource? image)
     {
-        var g = new Grid { Width = 136, Height = 242, Background = Brushes.Black };
+        // beta.37: o quadro acompanha a proporção da imagem (até a altura do 9:16), sem tarja preta que pareça parte dela
+        var height = image is BitmapSource b ? Math.Clamp(Math.Round(136.0 * b.PixelHeight / Math.Max(b.PixelWidth, 1)), 24, 242) : 242;
+        var g = new Grid { Width = 136, Height = height, Background = Brushes.Black };
         if (image != null)
         {
             var img = new Image { Source = image, Stretch = Stretch.Uniform };

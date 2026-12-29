@@ -137,6 +137,7 @@ Legenda: [x] pronto · [~] parcial · [ ] falta
 
 ### Fase 4 — Camuflador (antes, Otimizador em Lote)
 - [x] `StoryOptimizerParams` (SplitMix64, sorteio, presets, migrações da beta.26, nomes, versões, cor dominante)
+- [x] beta.37: formato de saída 9:16, 4:5, 1:1 ou Original (`StorySize`, `OutputSize`, `StoryImage`, `ConcurrencyOriginal`) nos dois lados, com os mesmos testes
 - [x] beta.30: linhas irregulares nos três estilos (`InkIrregularLayer`, `InkLevelLUTs`, `StripeEdge`, `StripeCursor`, `IrregularityRange`, `AlwaysIrregular`) nos dois lados, com os mesmos testes
 - [x] beta.29: Variações Desligado (`StoryIntensity.Off`), chave Zoom (`Zoom`, desligada de fábrica), chave Limpar hash e metadados (`CleanMetadata`, `HashSeed`, `ApplyHashNudge`, `StoryMetadata`) nos dois lados, com os mesmos testes
 - [x] beta.28: estilo Listras suaves (`StoryLineStyle.Stripe`, `ApplyStripeLines`, `BlurredLuma`, `CustomStripeLines`, `SelectLineStyle`) nos dois lados, com os mesmos testes

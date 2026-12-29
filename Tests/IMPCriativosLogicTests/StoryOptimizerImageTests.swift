@@ -393,6 +393,111 @@ final class StoryOptimizerImageTests: XCTestCase {
         }
     }
 
+    // MARK: - Formato de saída (beta.37)
+
+    /// Tudo ligado de uma vez: serve para conferir que nenhuma etapa depende do 1080×1920.
+    private func everythingOn(_ size: StorySize, _ format: StoryOutputFormat) -> StoryOptions {
+        var o = StoryOptions()
+        o.size = size
+        o.format = format
+        o.intensity = .aggressive
+        o.zoom = true
+        o.selectTexturePreset(.intense)
+        o.setLinesEnabled(true)
+        return o
+    }
+
+    func testEveryOutputSizeInJPEGAndPNG() throws {
+        let entries = [("deitada", 1600, 1200), ("em-pe", 1080, 1350), ("impar", 333, 517)]
+        for (n, entry) in entries.enumerated() {
+            let (name, w, h) = entry
+            let source = write(colorful(w, h), "\(name).png")
+            for (i, size) in StorySize.allCases.enumerated() {
+                // alterna JPEG e PNG (nos dois formatos de arquivo, todos os tamanhos passam uma vez)
+                let format: StoryOutputFormat = n == 0 || (n + i) % 2 == 0 ? .jpg : .png
+                let o = everythingOn(size, format)
+                let p = StoryParams.sample(o, seed: 21)
+                let out = tmp.appendingPathComponent("\(name)-\(size.rawValue).\(format.fileExtension)")
+                try StoryOptimizer.process(source: source, options: o, params: p, to: out)
+                let image = try XCTUnwrap(decode(out)).image
+                let expected = size.pixels(sourceWidth: w, sourceHeight: h)
+                XCTAssertEqual([image.width, image.height], [expected.width, expected.height], "\(name) em \(size.label) \(format.label)")
+                if n == 0 {
+                    let sample = Self.samples.appendingPathComponent("formato-\(size.rawValue).jpg")
+                    try? FileManager.default.removeItem(at: sample)
+                    try FileManager.default.copyItem(at: out, to: sample)
+                }
+                if name == "impar" {
+                    // o preview tem o mesmo tamanho do arquivo
+                    let cg = try XCTUnwrap(StoryOptimizer.loadSource(source))
+                    let preview = try XCTUnwrap(StoryOptimizer.preview(cg, options: o, params: p))
+                    XCTAssertEqual([preview.width, preview.height], [expected.width, expected.height])
+                }
+            }
+        }
+    }
+
+    /// Original sem variações: o arquivo tem os mesmos pixels da entrada, em qualquer enquadramento.
+    func testOriginalKeepsEveryPixel() throws {
+        for (w, h) in [(640, 480), (333, 517), (5, 3)] {
+            let img = makeImage(w, h) { ctx in
+                for y in 0..<h { for x in 0..<w where (x + y) % 2 == 0 || x < 2 {
+                    ctx.setFillColor(CGColor(srgbRed: CGFloat(x % 7) / 7, green: CGFloat(y % 5) / 5, blue: 0.6, alpha: 1))
+                    ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                } }
+                ctx.setBlendMode(.destinationOver)
+                ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.2, blue: 0.2, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            let expected = try StoryOptimizer.rasterize(CIImage(cgImage: img), width: w, height: h).pixels
+            for fit in StoryFit.allCases {
+                var o = StoryOptions()
+                o.size = .original
+                o.fit = fit
+                let px = try StoryOptimizer.rasterize(compose(img, o, StoryParams()), width: w, height: h).pixels
+                XCTAssertEqual(px.count, w * h * 4)
+                let worst = zip(px, expected).map { abs(Int($0) - Int($1)) }.max() ?? 0
+                XCTAssertLessThanOrEqual(worst, 1, "\(w)×\(h) \(fit.rawValue)")
+            }
+        }
+    }
+
+    /// Todas as etapas ligadas numa imagem minúscula: não pode quebrar.
+    func testTinyOriginalsSurviveEveryStep() throws {
+        for (w, h) in [(5, 3), (17, 40)] {
+            let source = write(flat(0.4, 0.6, 0.2, w, h), "mini-\(w)x\(h).png")
+            let o = everythingOn(.original, .png)
+            let out = tmp.appendingPathComponent("mini-saida-\(w)x\(h).png")
+            try StoryOptimizer.process(source: source, options: o, params: StoryParams.sample(o, seed: 8), to: out)
+            let image = try XCTUnwrap(decode(out)).image
+            XCTAssertEqual([image.width, image.height], [w, h])
+        }
+    }
+
+    /// 4:5 e 1:1: Preencher cobre o quadro inteiro, e Cor sólida deixa a imagem inteira no meio com o fundo dos lados.
+    func testFeedAndSquareFraming() throws {
+        let green = flat(0, 1, 0, 1000, 1000)
+        for size in [StorySize.feed, .square] {
+            let (w, h) = size.pixels(sourceWidth: 1000, sourceHeight: 1000)
+            var o = StoryOptions()
+            o.size = size
+            o.fit = .cover
+            let cover = try StoryOptimizer.rasterize(compose(green, o, StoryParams()), width: w, height: h).pixels
+            for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w / 2, h / 2)] {
+                XCTAssertGreaterThan(pixel(cover, x: x, y: y, width: w).g, 250, "\(size.label) preenchido em \(x),\(y)")
+            }
+        }
+        var o = StoryOptions()
+        o.size = .feed
+        o.fit = .solid
+        o.solidColor = .black
+        let px = try StoryOptimizer.rasterize(compose(green, o, StoryParams()), width: 1080, height: 1350).pixels
+        XCTAssertLessThan(pixel(px, x: 540, y: 60).g, 5, "faixa de cima com a cor de fundo")
+        XCTAssertLessThan(pixel(px, x: 540, y: 1290).g, 5, "faixa de baixo com a cor de fundo")
+        XCTAssertGreaterThan(pixel(px, x: 540, y: 675).g, 250)
+        XCTAssertGreaterThan(pixel(px, x: 540, y: 145).g, 250, "a imagem começa em 135")
+    }
+
     func testSameSeedGivesIdenticalFileAndDifferentSeedsDiffer() throws {
         let source = write(colorful(), "fonte.png")
         var o = StoryOptions()
